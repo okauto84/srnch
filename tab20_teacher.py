@@ -71,6 +71,17 @@ def _parse_positive_int(value: object) -> int | None:
     return number
 
 
+def _optional_org_int(value: object) -> int | None:
+    """부·학년·반은 비워 둘 수 있다. 값이 있으면 1 이상의 정수만 받는다."""
+    text = str(value if value is not None else "").strip()
+    if not text:
+        return None
+    number = _parse_positive_int(text)
+    if number is None:
+        raise ValueError("부, 학년, 반은 비우거나 1 이상의 숫자로 입력하세요.")
+    return number
+
+
 def _make_teacher_key(
     year: int,
     teacher_name: str,
@@ -78,21 +89,18 @@ def _make_teacher_key(
     grade: object,
     klass: object,
 ) -> dict:
-    """기본 키를 정규화한다. 하나라도 비면 거부한다."""
+    """기본 키를 정규화한다. 부·학년·반은 비어 있을 수 있다."""
     name = str(teacher_name).strip()
     if not isinstance(year, int):
         year = int(year)
-    part_n = _parse_positive_int(part)
-    grade_n = _parse_positive_int(grade)
-    class_n = _parse_positive_int(klass)
-    if not name or part_n is None or grade_n is None or class_n is None:
-        raise ValueError("담임 키(year, teacher_name, part, grade, class)가 완전하지 않습니다.")
+    if not name:
+        raise ValueError("담임 키(year, teacher_name)가 완전하지 않습니다.")
     return {
         "year": year,
         "teacher_name": name,
-        "part": part_n,
-        "grade": grade_n,
-        "class": class_n,
+        "part": _optional_org_int(part),
+        "grade": _optional_org_int(grade),
+        "class": _optional_org_int(klass),
     }
 
 
@@ -107,7 +115,7 @@ def _as_teacher_key(raw: dict | None) -> dict:
             source["part"], source["grade"], source["class"] = (
                 int(part) for part in match.groups()
             )
-    missing = [field for field in TEACHER_KEY_FIELDS if source.get(field) in (None, "")]
+    missing = [field for field in ("year", "teacher_name") if source.get(field) in (None, "")]
     if missing:
         raise ValueError(
             "담임 키가 완전하지 않습니다: " + ", ".join(missing)
@@ -122,15 +130,16 @@ def _as_teacher_key(raw: dict | None) -> dict:
 
 
 def _filter_by_teacher_key(query, key: dict):
-    """세 키 조건이 모두 있을 때만 필터한다. 다른 행이 걸리지 않게 한다."""
+    """연도·이름과 부·학년·반이 같은 행만 고른다. 빈 조직은 빈 값끼리 맞춘다."""
     key = _as_teacher_key(key)
-    return (
-        query.eq("year", key["year"])
-        .eq("teacher_name", key["teacher_name"])
-        .eq("part", key["part"])
-        .eq("grade", key["grade"])
-        .eq("class", key["class"])
-    )
+    query = query.eq("year", key["year"]).eq("teacher_name", key["teacher_name"])
+    for field in ("part", "grade", "class"):
+        value = key[field]
+        if value is None:
+            query = query.is_(field, "null")
+        else:
+            query = query.eq(field, value)
+    return query
 
 
 def _require_one_row(rows: list | None, action: str) -> dict:
@@ -309,10 +318,14 @@ def _copy_teachers_to_next_year(source_year: int) -> tuple[int, int, int]:
     skipped = 0
     for row in source_rows:
         name = str(row.get("teacher_name") or "").strip()
-        part = _parse_positive_int(row.get("part"))
-        grade = _parse_positive_int(row.get("grade"))
-        klass = _parse_positive_int(row.get("class"))
-        if not name or part is None or grade is None or klass is None:
+        if not name:
+            skipped += 1
+            continue
+        try:
+            part = _optional_org_int(row.get("part"))
+            grade = _optional_org_int(row.get("grade"))
+            klass = _optional_org_int(row.get("class"))
+        except ValueError:
             skipped += 1
             continue
         if (name, part, grade, klass) in existing_keys:
@@ -535,9 +548,6 @@ def _parse_teacher_key(
         label
         for label, value in (
             ("연도", year_text),
-            ("부", part_text),
-            ("학년", grade_text),
-            ("반", class_text),
             ("이름", name_text),
         )
         if not value
@@ -553,11 +563,12 @@ def _parse_teacher_key(
     if not 2000 <= year <= 2100:
         _alert("연도는 2000년부터 2100년까지 입력하세요.")
         return None
-    part = _parse_positive_int(part_text)
-    grade = _parse_positive_int(grade_text)
-    klass = _parse_positive_int(class_text)
-    if part is None or grade is None or klass is None:
-        _alert("부, 학년, 반은 1 이상의 숫자로 입력하세요.")
+    try:
+        part = _optional_org_int(part_text)
+        grade = _optional_org_int(grade_text)
+        klass = _optional_org_int(class_text)
+    except ValueError as exc:
+        _alert(str(exc))
         return None
     return year, part, grade, klass, name_text
 
@@ -634,9 +645,9 @@ def _queue_selected_row(rows: list[dict], selected: list[int]) -> None:
     st.session_state["teacher_loaded_sig"] = sig
     st.session_state["teacher_pending_fill"] = {
         "year": str(year),
-        "part": str(key["part"]),
-        "grade": str(key["grade"]),
-        "class": str(key["class"]),
+        "part": "" if key["part"] is None else str(key["part"]),
+        "grade": "" if key["grade"] is None else str(key["grade"]),
+        "class": "" if key["class"] is None else str(key["class"]),
         "name": name,
         "phone": "" if row.get("phone") is None else str(row.get("phone")),
         "member_type1": (
@@ -703,11 +714,11 @@ def render() -> None:
     with col_year:
         year_text = st.text_input("연도", key="teacher_input_year")
     with col_part:
-        part_text = st.text_input("부", placeholder="2", key="teacher_input_part")
+        part_text = st.text_input("부", key="teacher_input_part")
     with col_grade:
-        grade_text = st.text_input("학년", placeholder="2", key="teacher_input_grade")
+        grade_text = st.text_input("학년", key="teacher_input_grade")
     with col_class:
-        class_text = st.text_input("반", placeholder="11", key="teacher_input_class")
+        class_text = st.text_input("반", key="teacher_input_class")
     with col_name:
         name_text = st.text_input("이름", key="teacher_input_name")
     with col_phone:
