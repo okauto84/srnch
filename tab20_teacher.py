@@ -545,16 +545,27 @@ def _list_year_options() -> list[int]:
     return options
 
 
-def _refresh_teacher_list(year: int | None = None) -> None:
-    """저장·삭제 뒤 캐시를 비우고 그리드가 최신 목록을 다시 읽게 한다."""
-    _fetch_teachers.clear()
-    st.session_state["teacher_data_version"] = int(st.session_state.get("teacher_data_version", 0)) + 1
-    st.session_state["teacher_grid_generation"] = (
-        int(st.session_state.get("teacher_grid_generation", 0)) + 1
-    )
-    if year is None:
-        return
+def _queue_list_year(year: int) -> None:
+    """기준 연도는 콤보 키라, 위젯이 생긴 뒤에 넣으면 오류가 난다. 다음 실행에 넘긴다."""
     year = int(year)
+    options = _list_year_options()
+    if year not in options:
+        extra = list(st.session_state.get("teacher_extra_years") or [])
+        if year not in extra:
+            extra.append(year)
+            st.session_state["teacher_extra_years"] = extra
+    st.session_state["teacher_pending_list_year"] = year
+
+
+def _apply_pending_list_year() -> None:
+    """저장·삭제 뒤 기준 연도를, 콤보박스가 생기기 전에 맞춘다."""
+    pending = st.session_state.pop("teacher_pending_list_year", None)
+    if pending is None:
+        return
+    try:
+        year = int(pending)
+    except (TypeError, ValueError):
+        return
     options = _list_year_options()
     if year not in options:
         extra = list(st.session_state.get("teacher_extra_years") or [])
@@ -564,6 +575,18 @@ def _refresh_teacher_list(year: int | None = None) -> None:
         options = _list_year_options()
     if year in options:
         st.session_state["teacher_list_year"] = year
+
+
+def _refresh_teacher_list(year: int | None = None) -> None:
+    """저장·삭제 뒤 캐시를 비우고 그리드가 최신 목록을 다시 읽게 한다."""
+    _fetch_teachers.clear()
+    st.session_state["teacher_data_version"] = int(st.session_state.get("teacher_data_version", 0)) + 1
+    st.session_state["teacher_grid_generation"] = (
+        int(st.session_state.get("teacher_grid_generation", 0)) + 1
+    )
+    if year is None:
+        return
+    _queue_list_year(year)
 
 
 def _parse_teacher_key(
@@ -700,6 +723,7 @@ def _queue_selected_row(rows: list[dict], selected: list[int]) -> None:
 def render() -> None:
     """담임 정보 입력과 연도별 목록."""
     _apply_form_overrides()
+    _apply_pending_list_year()
 
     version = int(st.session_state.get("teacher_data_version", 0))
     year_options = _list_year_options()
