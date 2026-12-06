@@ -104,19 +104,37 @@ def _class_label(rows: list[dict], klass: int) -> str:
     return head
 
 
-def _dept_list_state(fold: bool, unfold: bool) -> tuple[bool, int]:
-    """접기·펼치기 클릭을 부서 목록 전체의 열림 상태로 바꾼다."""
-    opened = bool(st.session_state.get("tree_dept_open", False))
-    generation = int(st.session_state.get("tree_dept_gen", 0))
+def _list_state(scope: str, fold: bool, unfold: bool) -> tuple[bool, int]:
+    """접기·펼치기 클릭을 해당 목록 전체의 열림 상태로 바꾼다."""
+    open_key = f"tree_{scope}_open"
+    gen_key = f"tree_{scope}_gen"
+    opened = bool(st.session_state.get(open_key, False))
+    generation = int(st.session_state.get(gen_key, 0))
     if fold:
         opened = False
         generation += 1
     elif unfold:
         opened = True
         generation += 1
-    st.session_state["tree_dept_open"] = opened
-    st.session_state["tree_dept_gen"] = generation
+    st.session_state[open_key] = opened
+    st.session_state[gen_key] = generation
     return opened, generation
+
+
+def _section_controls(label: str, scope: str, *, next_section: bool = False) -> tuple[bool, int]:
+    """제목과 접기·펼치기 버튼을 한 줄로 두고 목록의 열림 상태를 돌려준다."""
+    title_col, fold_col, unfold_col, _ = st.columns(
+        [1, 1, 1, 6],
+        vertical_alignment="center",
+    )
+    css = "tree-section-label tree-section-next" if next_section else "tree-section-label"
+    with title_col:
+        st.markdown(f'<p class="{css}">{label}</p>', unsafe_allow_html=True)
+    with fold_col:
+        fold = st.button("접기", key=f"tree_{scope}_fold")
+    with unfold_col:
+        unfold = st.button("펼치기", key=f"tree_{scope}_unfold")
+    return _list_state(scope, fold, unfold)
 
 
 def _render_tree(rows: list[dict], *, opened: bool, generation: int) -> None:
@@ -351,9 +369,6 @@ def render(*, force_refresh: bool = False) -> None:
             font-weight: 700;
             line-height: 1.2 !important;
         }
-        .tree-section-next {
-            margin-top: 0.85rem;
-        }
         [data-testid="stElementContainer"]:has(.tree-section) {
             margin-bottom: 0.1rem;
         }
@@ -372,6 +387,9 @@ def render(*, force_refresh: bool = False) -> None:
             padding-top: 0.22rem;
             border-top: 2px solid rgba(128, 128, 128, 0.55);
         }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-next) {
+            margin-top: 0.85rem !important;
+        }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"] {
             display: flex !important;
             align-items: center !important;
@@ -381,8 +399,8 @@ def render(*, force_refresh: bool = False) -> None:
             min-width: 0 !important;
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"]:nth-child(1) {
-            flex-basis: 2.6rem !important;
-            width: 2.6rem !important;
+            flex-basis: 3.4rem !important;
+            width: 3.4rem !important;
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"]:last-child {
             flex: 1 1 auto !important;
@@ -453,23 +471,13 @@ def render(*, force_refresh: bool = False) -> None:
         st.error(f"회원 목록을 불러오지 못했습니다: {exc}")
         return
 
-    title_col, fold_col, unfold_col, _ = st.columns(
-        [1, 1, 1, 6],
-        vertical_alignment="center",
-    )
-    with title_col:
-        st.markdown('<p class="tree-section-label">부서</p>', unsafe_allow_html=True)
-    with fold_col:
-        fold = st.button("접기", key="tree_dept_fold")
-    with unfold_col:
-        unfold = st.button("펼치기", key="tree_dept_unfold")
-    opened, generation = _dept_list_state(fold, unfold)
+    opened, generation = _section_controls("부서", "dept")
     st.caption(f"총 {len(rows)}건")
     if not rows:
         st.info(f"{selected_year}년 표시할 회원이 없습니다.")
     else:
         _render_tree(rows, opened=opened, generation=generation)
-    st.markdown('<p class="tree-section tree-section-next">운영단</p>', unsafe_allow_html=True)
+    staff_opened, staff_generation = _section_controls("운영단", "staff", next_section=True)
     staff: list[dict] = []
     try:
         staff_year = int(selected_year)
@@ -481,7 +489,12 @@ def render(*, force_refresh: bool = False) -> None:
         if not staff:
             st.info(f"{staff_year}년 담임이 아닌 운영단 정보가 없습니다.")
         else:
-            _render_staff(staff, year=staff_year, opened=opened, generation=generation)
+            _render_staff(
+                staff,
+                year=staff_year,
+                opened=staff_opened,
+                generation=staff_generation,
+            )
     _render_chat(
         rows,
         messages_key="tree_messages",
