@@ -182,15 +182,16 @@ def render(*, force_refresh: bool = False) -> None:
             line-height: 1.2;
         }
         .tree-section-label {
-            display: flex;
-            align-items: center;
-            height: 1.55rem;
-            margin: 0;
-            padding: 0;
+            display: flex !important;
+            align-items: center !important;
+            height: auto;
+            min-height: 0;
+            margin: 0 !important;
+            padding: 0 !important;
             border-bottom: 0;
             font-size: 1rem;
             font-weight: 700;
-            line-height: 1;
+            line-height: 1 !important;
         }
         .tree-section-next {
             margin-top: 0.85rem;
@@ -216,6 +217,7 @@ def render(*, force_refresh: bool = False) -> None:
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"] {
             display: flex !important;
             align-items: center !important;
+            align-self: center !important;
             flex: 0 0 auto !important;
             width: auto !important;
             min-width: 0 !important;
@@ -229,11 +231,19 @@ def render(*, force_refresh: bool = False) -> None:
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stVerticalBlock"] {
             justify-content: center !important;
+            align-items: center !important;
             gap: 0 !important;
+            height: auto !important;
         }
-        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stElementContainer"] {
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stElementContainer"],
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] {
+            display: flex !important;
+            align-items: center !important;
+            height: auto !important;
+            min-height: 0 !important;
             margin: 0 !important;
             padding: 0 !important;
+            line-height: 1 !important;
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stMarkdownContainer"] {
             display: flex;
