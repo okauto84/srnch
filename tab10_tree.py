@@ -117,6 +117,14 @@ def _render_tree(rows: list[dict], *, opened: bool, generation: int) -> None:
                 st.write(_member_text(member))
 
 
+def _same_year(value: object, year: int) -> bool:
+    """기준 연도와 같은 행만 남긴다. 2026과 '2026'을 같은 연도로 본다."""
+    text = str(value if value is not None else "").strip()
+    if text.endswith(".0"):
+        text = text[:-2]
+    return text == str(int(year))
+
+
 def _staff_sort_key(kind: str) -> tuple:
     if kind in _STAFF_TYPE_ORDER:
         return (0, _STAFF_TYPE_ORDER.index(kind), kind)
@@ -136,17 +144,20 @@ def _staff_text(row: dict) -> str:
 
 @st.cache_data(ttl=30, show_spinner=False)
 def _fetch_staff(url: str, key: str, year: int) -> list[dict]:
-    """선택 연도에서 유형1이 담임이 아닌 srnch_teacher 행."""
+    """기준 연도와 같고, 유형1이 담임이 아닌 srnch_teacher 행."""
+    year = int(year)
     response = (
         create_client(url, key)
         .table("srnch_teacher")
-        .select("teacher_name,member_type1,member_type2,phone")
+        .select("year,teacher_name,member_type1,member_type2,phone")
         .eq("year", year)
         .limit(2000)
         .execute()
     )
     staff: list[dict] = []
     for row in response.data or []:
+        if not _same_year(row.get("year"), year):
+            continue
         kind = str(row.get("member_type1") or "").strip()
         if kind == "담임":
             continue
@@ -164,7 +175,7 @@ def _load_staff(year: int, *, force_refresh: bool = False) -> list[dict]:
     )
 
 
-def _render_staff(rows: list[dict], *, opened: bool, generation: int) -> None:
+def _render_staff(rows: list[dict], *, year: int, opened: bool, generation: int) -> None:
     """유형1별로 묶어 부서 목록과 같은 펼침 목록으로 보여 준다."""
     grouped: dict[str, list[dict]] = {}
     for row in rows:
@@ -182,7 +193,7 @@ def _render_staff(rows: list[dict], *, opened: bool, generation: int) -> None:
         with st.expander(
             f"{kind} · {len(people)}명",
             expanded=opened,
-            key=f"tree_staff_{generation}_{index}",
+            key=f"tree_staff_{year}_{generation}_{index}",
         ):
             subgroups: dict[str, list[dict]] = {}
             for person in people:
@@ -197,7 +208,7 @@ def _render_staff(rows: list[dict], *, opened: bool, generation: int) -> None:
                 with st.expander(
                     f"{type2 or '기타'} · {len(members)}명",
                     expanded=opened,
-                    key=f"tree_staff_{generation}_{index}_{sub_index}",
+                    key=f"tree_staff_{year}_{generation}_{index}_{sub_index}",
                 ):
                     for person in members:
                         st.write(_staff_text(person))
@@ -409,15 +420,16 @@ def render(*, force_refresh: bool = False) -> None:
         _render_tree(rows, opened=opened, generation=generation)
     st.markdown('<p class="tree-section tree-section-next">운영단</p>', unsafe_allow_html=True)
     try:
-        staff = _load_staff(int(selected_year), force_refresh=force_refresh)
+        staff_year = int(selected_year)
+        staff = _load_staff(staff_year, force_refresh=force_refresh)
     except Exception as exc:  # noqa: BLE001
         st.error(f"운영단 목록을 불러오지 못했습니다: {exc}")
     else:
         st.caption(f"총 {len(staff)}건")
         if not staff:
-            st.info(f"{selected_year}년 담임이 아닌 운영단 정보가 없습니다.")
+            st.info(f"{staff_year}년 담임이 아닌 운영단 정보가 없습니다.")
         else:
-            _render_staff(staff, opened=opened, generation=generation)
+            _render_staff(staff, year=staff_year, opened=opened, generation=generation)
     _render_chat(
         rows,
         messages_key="tree_messages",
