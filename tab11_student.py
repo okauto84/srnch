@@ -294,10 +294,16 @@ def _members_json(rows: list[dict]) -> str:
     return json.dumps(_prompt_rows(rows), ensure_ascii=False, indent=2, default=str)
 
 
-def _api_messages(rows: list[dict], history: list[dict[str, str]]) -> list[dict[str, str]]:
+def _api_messages(
+    rows: list[dict],
+    history: list[dict[str, str]],
+    *,
+    pre_prompt: str | None = None,
+) -> list[dict[str, str]]:
     """화면에 보이는 대화와 달리, 모델에는 매 질문마다 members를 붙인다."""
     members = _members_json(rows)
-    messages = [{"role": "system", "content": PRE_PROMPT.format(members=members)}]
+    template = PRE_PROMPT if pre_prompt is None else pre_prompt
+    messages = [{"role": "system", "content": template.format(members=members)}]
     for message in history:
         content = message["content"]
         if message["role"] == "user":
@@ -306,32 +312,44 @@ def _api_messages(rows: list[dict], history: list[dict[str, str]]) -> list[dict[
     return messages
 
 
-def _ask_openai(api_key: str, rows: list[dict], history: list[dict[str, str]]) -> str:
+def _ask_openai(
+    api_key: str,
+    rows: list[dict],
+    history: list[dict[str, str]],
+    *,
+    pre_prompt: str | None = None,
+) -> str:
     client = OpenAI(api_key=api_key)
     response = client.chat.completions.create(
         model="gpt-6.1-terra",
         reasoning_effort="none",
         temperature=0.2,
-        messages=_api_messages(rows, history),
+        messages=_api_messages(rows, history, pre_prompt=pre_prompt),
     )
     return (response.choices[0].message.content or "").strip()
 
 
-def _render_chat(members: list[dict]) -> None:
+def _render_chat(
+    members: list[dict],
+    *,
+    messages_key: str = "member_messages",
+    error_key: str = "member_chat_error",
+    pre_prompt: str | None = None,
+) -> None:
     try:
         api_key = _secret("openai_api_key")
     except Exception as exc:  # noqa: BLE001
         st.error(str(exc))
         return
 
-    if "member_messages" not in st.session_state:
-        st.session_state.member_messages = []
+    if messages_key not in st.session_state:
+        st.session_state[messages_key] = []
 
-    error = st.session_state.pop("member_chat_error", "")
+    error = st.session_state.pop(error_key, "")
     if error:
         st.error(error)
 
-    for message in st.session_state.member_messages:
+    for message in st.session_state[messages_key]:
         content = message["content"]
         if message["role"] == "assistant":
             content = _format_member_mentions(content, members)
@@ -341,12 +359,12 @@ def _render_chat(members: list[dict]) -> None:
         else:
             with st.chat_message("user"):
                 st.markdown(content)
-    prompt = st.chat_input("회원 데이터에 대해 질문하세요")
+    prompt = st.chat_input("회원 데이터에 대해 질문하세요", key=f"{messages_key}_input")
 
     if not prompt:
         return
 
-    st.session_state.member_messages.append({"role": "user", "content": prompt})
+    st.session_state[messages_key].append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
 
@@ -365,14 +383,19 @@ def _render_chat(members: list[dict]) -> None:
             )
             with st.spinner("답변을 작성 중...", show_time=True):
                 try:
-                    answer = _ask_openai(api_key, members, st.session_state.member_messages)
+                    answer = _ask_openai(
+                        api_key,
+                        members,
+                        st.session_state[messages_key],
+                        pre_prompt=pre_prompt,
+                    )
                 except Exception as exc:  # noqa: BLE001
-                    st.session_state.member_chat_error = f"답변을 받지 못했습니다: {exc}"
+                    st.session_state[error_key] = f"답변을 받지 못했습니다: {exc}"
                     st.rerun()
         answer = _format_member_mentions(answer, members)
         pending.markdown(answer)
 
-    st.session_state.member_messages.append({"role": "assistant", "content": answer})
+    st.session_state[messages_key].append({"role": "assistant", "content": answer})
     st.rerun()
 
 
@@ -770,6 +793,106 @@ def _queue_member_selection(rows: list[dict], selected: list[int]) -> None:
     st.rerun()
 
 
+def _queue_member_save(
+    year: int,
+    name: str,
+    distinct: str,
+    gender: str,
+    part_text: str,
+    grade_text: str,
+    class_text: str,
+) -> bool:
+    """입력값을 검사하고, 확인 레이어에서 쓸 저장 내용을 담아 둔다."""
+    name = name.strip()
+    distinct = distinct.strip()
+    gender = gender.strip()
+    part_text = part_text.strip()
+    grade_text = grade_text.strip()
+    class_text = class_text.strip()
+    if not name:
+        st.error("이름을 입력하세요.")
+        return False
+    missing = [
+        label
+        for label, value in (("부", part_text), ("학년", grade_text), ("반", class_text))
+        if not value
+    ]
+    if missing:
+        st.error("빈칸이 있습니다: " + ", ".join(missing))
+        return False
+    try:
+        part, grade, klass = _member_org(part_text, grade_text, class_text)
+    except Exception as exc:  # noqa: BLE001
+        st.error(f"저장하지 못했습니다: {exc}")
+        return False
+    st.session_state["member_save_pending"] = {
+        "year": int(year),
+        "member_id": _as_int(st.session_state.get("member_selected_id")),
+        "name": name,
+        "distinct": distinct,
+        "gender": gender,
+        "part": part,
+        "grade": grade,
+        "class": klass,
+    }
+    return True
+
+
+def _apply_member_save(pending: dict) -> None:
+    """확인된 회원 내용을 srnch_members에 반영한다."""
+    year = int(pending["year"])
+    member_id = pending["member_id"]
+    name = str(pending["name"])
+    distinct = str(pending["distinct"])
+    gender = str(pending["gender"])
+    part = int(pending["part"])
+    grade = int(pending["grade"])
+    klass = int(pending["class"])
+    if member_id is None:
+        _insert_member(year, name, distinct, gender, part, grade, klass)
+        st.session_state["member_add_clear"] = True
+        st.session_state["member_added_msg"] = "회원을 저장했습니다."
+    else:
+        _update_member(year, int(member_id), name, distinct, gender, part, grade, klass)
+        st.session_state["member_loaded_id"] = int(member_id)
+        st.session_state["member_ignore_selection"] = True
+        st.session_state["member_added_msg"] = "회원을 수정했습니다."
+    clear_members_cache()
+
+
+@st.dialog("알림", width="small", dismissible=False)
+def _confirm_member_save() -> None:
+    """저장 전에 변경 내용을 레이어에서 한 번 더 확인한다."""
+    st.markdown("변경 내용으로 저장하시겠습니까?")
+    cancel_col, ok_col = st.columns(2)
+    with cancel_col:
+        cancel = st.button("취소", key="member_save_cancel", use_container_width=True)
+    with ok_col:
+        confirm = st.button(
+            "확인",
+            key="member_save_ok",
+            type="primary",
+            use_container_width=True,
+        )
+    if cancel:
+        st.session_state.pop("member_save_pending", None)
+        st.rerun()
+    if not confirm:
+        return
+    pending = st.session_state.get("member_save_pending")
+    if not isinstance(pending, dict):
+        st.session_state.pop("member_save_pending", None)
+        st.rerun()
+        return
+    try:
+        _apply_member_save(pending)
+    except Exception as exc:  # noqa: BLE001
+        st.error(f"저장하지 못했습니다: {exc}")
+        return
+    st.session_state.pop("member_save_pending", None)
+    st.rerun()
+
+
 def _render_member_add(year: int) -> None:
     """인원 현황 아래 회원 수정."""
     _apply_member_form()
@@ -813,6 +936,7 @@ def _render_member_add(year: int) -> None:
         submitted = st.button("저장", key="member_add_save_btn", type="primary")
 
     if deleted:
+        st.session_state.pop("member_save_pending", None)
         member_id = _as_int(st.session_state.get("member_selected_id"))
         if member_id is None:
             st.error("그리드에서 삭제할 회원을 선택하세요.")
@@ -830,44 +954,20 @@ def _render_member_add(year: int) -> None:
         clear_members_cache()
         st.rerun()
 
-    if not submitted:
+    if submitted and not _queue_member_save(
+        int(year),
+        name,
+        distinct,
+        gender,
+        part_text,
+        grade_text,
+        class_text,
+    ):
+        st.session_state.pop("member_save_pending", None)
         return
-    name = name.strip()
-    distinct = distinct.strip()
-    gender = gender.strip()
-    part_text = part_text.strip()
-    grade_text = grade_text.strip()
-    class_text = class_text.strip()
-    if not name:
-        st.error("이름을 입력하세요.")
-        return
-    missing = [
-        label
-        for label, value in (("부", part_text), ("학년", grade_text), ("반", class_text))
-        if not value
-    ]
-    if missing:
-        st.error("빈칸이 있습니다: " + ", ".join(missing))
-        return
-    member_id = _as_int(st.session_state.get("member_selected_id"))
-    try:
-        part, grade, klass = _member_org(part_text, grade_text, class_text)
-        if member_id is None:
-            _insert_member(int(year), name, distinct, gender, part, grade, klass)
-        else:
-            _update_member(int(year), member_id, name, distinct, gender, part, grade, klass)
-    except Exception as exc:  # noqa: BLE001
-        st.error(f"저장하지 못했습니다: {exc}")
-        return
-    if member_id is None:
-        st.session_state["member_add_clear"] = True
-        st.session_state["member_added_msg"] = "회원을 저장했습니다."
-    else:
-        st.session_state["member_loaded_id"] = member_id
-        st.session_state["member_ignore_selection"] = True
-        st.session_state["member_added_msg"] = "회원을 수정했습니다."
-    clear_members_cache()
-    st.rerun()
+
+    if st.session_state.get("member_save_pending"):
+        _confirm_member_save()
 
 
 def _org_saved_text(moved: int, deleted: int) -> str:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from tab11_student import YEAR_OPTIONS, _load_indexed
+from tab11_student import PRE_PROMPT, YEAR_OPTIONS, _load_indexed, _render_chat
 
 
 def _as_int(value: object) -> int | None:
@@ -77,6 +77,75 @@ def _render_tree(rows: list[dict]) -> None:
 
 def render(*, force_refresh: bool = False) -> None:
     """선택한 연도의 회원을 부·학년·반 트리로 보여 준다."""
+    st.markdown(
+        """
+        <style>
+        [data-testid="stBottom"] {
+            position: fixed !important;
+            left: 0 !important;
+            right: 0 !important;
+            bottom: 0 !important;
+            width: 100% !important;
+            z-index: 1000;
+            background: var(--background-color);
+            padding-bottom: env(safe-area-inset-bottom);
+        }
+        [data-testid="stChatInput"] textarea {
+            min-height: 2rem !important;
+            height: 2rem !important;
+            padding-top: 0.25rem;
+            padding-bottom: 0.25rem;
+            line-height: 1.3;
+        }
+        [data-testid="stChatInput"],
+        [data-testid="stBottomBlockContainer"] {
+            padding-top: 0.15rem;
+            padding-bottom: 0.15rem;
+        }
+        .block-container {
+            padding-bottom: 4.5rem;
+        }
+        [data-testid="stChatMessage"]:has(.member-answer) {
+            margin-left: 1.15rem;
+        }
+        [data-testid="stChatMessage"]:has(.member-answer) [data-testid="stMarkdown"]:has(.member-answer) {
+            display: none;
+        }
+        .member-chat-wait {
+            position: fixed;
+            left: 50%;
+            bottom: calc(3.5rem + env(safe-area-inset-bottom));
+            transform: translateX(-50%);
+            z-index: 1001;
+            display: flex;
+            align-items: center;
+            gap: 0.55rem;
+            max-width: calc(100% - 2rem);
+            padding: 0.5rem 0.95rem;
+            border-radius: 999px;
+            background: var(--secondary-background-color);
+            color: var(--text-color);
+            border: 1px solid rgba(128, 128, 128, 0.35);
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+            font-size: 0.95rem;
+            line-height: 1.3;
+        }
+        .member-chat-wait-spin {
+            width: 0.95rem;
+            height: 0.95rem;
+            flex: 0 0 auto;
+            border: 2px solid rgba(128, 128, 128, 0.35);
+            border-top-color: currentColor;
+            border-radius: 50%;
+            animation: member-chat-spin 0.8s linear infinite;
+        }
+        @keyframes member-chat-spin {
+            to { transform: rotate(360deg); }
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
     if st.session_state.get("tree_list_year") not in YEAR_OPTIONS:
         st.session_state["tree_list_year"] = YEAR_OPTIONS[0]
     year_col, _ = st.columns([1, 5])
@@ -92,5 +161,11 @@ def render(*, force_refresh: bool = False) -> None:
     st.caption(f"총 {len(rows)}건")
     if not rows:
         st.info(f"{selected_year}년 표시할 회원이 없습니다.")
-        return
-    _render_tree(rows)
+    else:
+        _render_tree(rows)
+    _render_chat(
+        rows,
+        messages_key="tree_messages",
+        error_key="tree_chat_error",
+        pre_prompt=PRE_PROMPT,
+    )
