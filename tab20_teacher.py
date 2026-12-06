@@ -248,8 +248,8 @@ def _save_teacher(
         member_type1,
         member_type2,
     )
-    payload["created_at"] = today
-    payload["updated_at"] = today
+    payload["create_at"] = today
+    payload["update_at"] = today
     _client().table("srnch_teacher").insert(payload).execute()
 
 
@@ -276,7 +276,7 @@ def _update_teacher(
         "phone": phone or None,
         "address": address or None,
         "member_type2": _optional_text(member_type2),
-        "updated_at": _today(),
+        "update_at": _today(),
     }
 
     response = _filter_by_teacher_key(
@@ -374,8 +374,8 @@ def _copy_teachers_to_next_year(source_year: int) -> tuple[int, int, int]:
                 "address": row.get("address"),
                 "member_type1": type1,
                 "member_type2": row.get("member_type2"),
-                "created_at": today,
-                "updated_at": today,
+                "create_at": today,
+                "update_at": today,
             }
         )
 
