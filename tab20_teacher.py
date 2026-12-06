@@ -16,6 +16,7 @@ GRID_COLUMNS = (
     ("grade", "학년"),
     ("class", "반"),
     ("teacher_name", "이름"),
+    ("member_type1", "유형"),
     ("phone", "연락처"),
     ("address", "주소"),
 )
@@ -25,6 +26,7 @@ COLUMN_WIDTHS = {
     "학년": 56,
     "반": 56,
     "이름": 110,
+    "유형": 80,
     "연락처": 140,
     "주소": 280,
 }
@@ -239,7 +241,7 @@ def _fetch_teachers(year: int, _version: int) -> list[dict]:
     response = (
         _client()
         .table("srnch_teacher")
-        .select("year,part,grade,class,teacher_name,phone,address")
+        .select("year,part,grade,class,teacher_name,member_type1,phone,address")
         .eq("year", year)
         .order("part")
         .order("grade")
@@ -260,7 +262,7 @@ def _copy_teachers_to_next_year(source_year: int) -> tuple[int, int, int]:
     client = _client()
     source_rows = (
         client.table("srnch_teacher")
-        .select("part,grade,class,teacher_name,phone,address")
+        .select("part,grade,class,teacher_name,member_type1,phone,address")
         .eq("year", source_year)
         .execute()
     ).data or []
@@ -306,6 +308,7 @@ def _copy_teachers_to_next_year(source_year: int) -> tuple[int, int, int]:
                 "class": klass,
                 "phone": row.get("phone"),
                 "address": row.get("address"),
+                "member_type1": row.get("member_type1"),
                 "created_at": today,
                 "updated_at": today,
             }
