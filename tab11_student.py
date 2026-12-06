@@ -98,17 +98,23 @@ def _supabase_url(project: str) -> str:
     return f"https://{project}.supabase.co"
 
 
-def _teachers_by_group(client, year: int) -> dict[str, list[dict]]:
-    """year, part, grade, class 기준 srnch_teacher 전체 행."""
+def _homeroom_rows(client, year: int, columns: str = "*") -> list[dict]:
+    """기준 연도 srnch_teacher 중 유형1이 담임인 행."""
     response = (
         client.table("srnch_teacher")
-        .select("*")
+        .select(columns)
         .eq("year", year)
+        .eq("member_type1", "담임")
         .limit(2000)
         .execute()
     )
+    return response.data or []
+
+
+def _teachers_by_group(client, year: int) -> dict[str, list[dict]]:
+    """year, part, grade, class 기준 담임 행."""
     grouped: dict[str, list[dict]] = {}
-    for row in response.data or []:
+    for row in _homeroom_rows(client, year):
         part = _as_int(row.get("part"))
         grade = _as_int(row.get("grade"))
         klass = _as_int(row.get("class"))
@@ -167,9 +173,28 @@ def _grid_sort_key(row: dict) -> tuple:
     return (False, part, grade, klass, name)
 
 
+@st.cache_data(ttl=30, show_spinner=False)
+def _fetch_homerooms(url: str, key: str, year: int) -> list[dict]:
+    """조직 구분용 담임. 학생이 없는 반의 담임도 포함한다."""
+    return _homeroom_rows(
+        create_client(url, key),
+        int(year),
+        "year,teacher_name,part,grade,class",
+    )
+
+
+def _load_homerooms(year: int) -> list[dict]:
+    return _fetch_homerooms(
+        _supabase_url(_secret("SUPABASE_PROJECT")),
+        _secret("SUPABASE_KEY"),
+        year,
+    )
+
+
 def clear_members_cache() -> None:
-    """목록·챗봇용 members 캐시를 비운다."""
+    """목록·챗봇용 members 캐시와 조직 구분용 담임 캐시를 비운다."""
     _fetch_members.clear()
+    _fetch_homerooms.clear()
 
 
 def _load_indexed(year: int, *, force_refresh: bool = False) -> list[dict]:
@@ -491,8 +516,12 @@ def _class_columns(klasses: set[int]) -> list[int]:
     return sorted(klasses)
 
 
-def _org_spec(year: int, rows: list[dict]) -> dict | None:
-    """부-학년-반으로 묶인 회원만 조직 구분 데이터로 만든다."""
+def _org_spec(year: int, rows: list[dict], homerooms: list[dict]) -> dict | None:
+    """기준 연도 학생과 담임을 부-학년-반으로 맞춰 조직 구분 데이터로 만든다.
+
+    학생이 없는 반의 담임도 반 칸을 만들고, 부-학년-반이 비어 있는 학생은
+    dept·grade·klass를 0으로 두어 미배정으로 보낸다.
+    """
     pending: list[dict] = []
     seen: set[int] = set()
     grades_by_dept: dict[int, set[int]] = {}
@@ -501,7 +530,7 @@ def _org_spec(year: int, rows: list[dict]) -> dict | None:
     for row in rows:
         parsed = _parse_org_div(_org_div_text(row))
         member_id = _as_int(row.get("id"))
-        if parsed is None or member_id is None or member_id in seen:
+        if member_id is None or member_id in seen:
             continue
         name = str(row.get("name") or "").strip()
         distinct = str(row.get("name_distinct") or "").strip()
@@ -509,7 +538,7 @@ def _org_spec(year: int, rows: list[dict]) -> dict | None:
         label = f"{name}{distinct}"
         if not label:
             continue
-        dept, grade, klass = parsed
+        dept, grade, klass = parsed or (0, 0, 0)
         seen.add(member_id)
         pair = (name, distinct)
         pair_counts[pair] = pair_counts.get(pair, 0) + 1
@@ -524,8 +553,26 @@ def _org_spec(year: int, rows: list[dict]) -> dict | None:
                 "klass": klass,
             }
         )
+        if parsed is not None:
+            grades_by_dept.setdefault(dept, set()).add(grade)
+            klasses.add(klass)
+
+    teacher_names: dict[tuple[int, int, int], set[str]] = {}
+    loose_teachers: set[str] = set()
+    for row in homerooms:
+        name = str(row.get("teacher_name") or "").strip()
+        if not name:
+            continue
+        parsed = _parse_org_div(_org_div_text(row))
+        if parsed is None:
+            part = _as_int(row.get("part"))
+            loose_teachers.add(f"{name}({part}부)" if part is not None else name)
+            continue
+        dept, grade, klass = parsed
+        teacher_names.setdefault(parsed, set()).add(name)
         grades_by_dept.setdefault(dept, set()).add(grade)
         klasses.add(klass)
+
     members = [
         {
             "id": item["id"],
@@ -538,17 +585,9 @@ def _org_spec(year: int, rows: list[dict]) -> dict | None:
         }
         for item in pending
     ]
-    if not members:
+    if not members and not teacher_names and not loose_teachers:
         return None
     members.sort(key=lambda item: (item["dept"], item["grade"], item["klass"], item["label"], item["id"]))
-    teachers: dict[tuple[int, int, int], str] = {}
-    for row in rows:
-        parsed = _parse_org_div(_org_div_text(row))
-        if parsed is None:
-            continue
-        name = str(row.get("teacher_name") or "").strip()
-        if name:
-            teachers[parsed] = name
     return {
         "year": int(year),
         "classes": _class_columns(klasses),
@@ -558,9 +597,10 @@ def _org_spec(year: int, rows: list[dict]) -> dict | None:
         ],
         "members": members,
         "teachers": [
-            {"dept": dept, "grade": grade, "klass": klass, "name": name}
-            for (dept, grade, klass), name in sorted(teachers.items())
+            {"dept": dept, "grade": grade, "klass": klass, "name": ", ".join(sorted(names))}
+            for (dept, grade, klass), names in sorted(teacher_names.items())
         ],
+        "loose_teachers": sorted(loose_teachers),
     }
 
 
@@ -570,7 +610,8 @@ def _org_signature(year: int, spec: dict) -> str:
         f"{item['dept']}-{item['grade']}-{item['klass']}:{item['name']}"
         for item in spec.get("teachers") or []
     ]
-    raw = f"{year}|{'|'.join(parts)}|{'|'.join(teacher_parts)}"
+    loose_parts = list(spec.get("loose_teachers") or [])
+    raw = f"{year}|{'|'.join(parts)}|{'|'.join(teacher_parts)}|{'|'.join(loose_parts)}"
     return hashlib.sha1(raw.encode()).hexdigest()[:16]
 
 
@@ -1026,9 +1067,14 @@ def _render_org_board(year: int, rows: list[dict]) -> None:
     if error:
         st.error(error)
 
-    spec = _org_spec(year, rows)
+    try:
+        homerooms = _load_homerooms(year)
+    except Exception as exc:  # noqa: BLE001
+        st.error(f"담임 목록을 불러오지 못했습니다: {exc}")
+        homerooms = []
+    spec = _org_spec(year, rows, homerooms)
     if spec is None:
-        st.info("부-학년-반으로 묶을 회원이 없습니다.")
+        st.info(f"{year}년 조직 구분에 표시할 학생과 담임이 없습니다.")
         return
 
     signature = _org_signature(year, spec)
@@ -1297,8 +1343,7 @@ def render(*, force_refresh: bool = False) -> None:
         st.error(f"회원 목록을 불러오지 못했습니다: {exc}")
         return
 
-    if indexed:
-        _render_org_board(int(selected_year), indexed)
+    _render_org_board(int(selected_year), indexed)
 
     st.markdown('<p class="tree-section">인원 현황</p>', unsafe_allow_html=True)
     st.caption(f"총 {len(indexed)}건")

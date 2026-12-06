@@ -114,7 +114,58 @@
       border-color: #e8b0b0;
       box-shadow: 0 0 0 2px rgba(180, 35, 24, 0.16);
     }
+    .cell.no-member {
+      border-style: dashed;
+      border-color: #d9a441;
+    }
+    .cell.no-member .teacher { color: #9a6a12; }
+    .empty-note {
+      font-size: 10.5px;
+      color: #9a6a12;
+      pointer-events: none;
+    }
     .block-gap { height: 10px; }
+    .extras {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px 2px 0;
+    }
+    .extras[hidden] { display: none !important; }
+    .extra-box {
+      border: 1px dashed #e0a4a4;
+      border-radius: 12px;
+      background: #fff8f8;
+      padding: 6px 8px;
+    }
+    .extra-box.teachers {
+      border-color: #d9a441;
+      background: #fffaf0;
+    }
+    .extra-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: #8a3a32;
+      margin-bottom: 3px;
+    }
+    .extra-box.teachers .extra-title { color: #9a6a12; }
+    .extra-box .names {
+      flex-direction: row;
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      gap: 2px 8px;
+    }
+    .extra-text {
+      font-size: 12.5px;
+      font-weight: 600;
+      line-height: 1.45;
+    }
+    .legend {
+      margin: 0;
+      font-size: 11.5px;
+      color: #6b7c8f;
+      text-align: center;
+    }
     .names {
       width: 100%;
       display: flex;
@@ -271,7 +322,18 @@
 <body>
   <div class="panel">
     <div class="board-scroll" id="scroller"></div>
+    <div class="extras" id="extras" hidden>
+      <div class="extra-box" id="looseMembersBox" hidden>
+        <div class="extra-title" id="looseMembersTitle">반 미배정 학생</div>
+        <div class="names" id="looseMembers"></div>
+      </div>
+      <div class="extra-box teachers" id="looseTeachersBox" hidden>
+        <div class="extra-title" id="looseTeachersTitle">반 미지정 담임</div>
+        <div class="extra-text" id="looseTeachers"></div>
+      </div>
+    </div>
     <div class="footer">
+      <p class="legend">붉은 칸: 담임이 없는 반 · 점선 칸: 학생이 없는 담임</p>
       <p class="hint">반을 선택한 뒤 이름을 끌어 다른 반으로 옮기거나, 이름을 두 번 눌러 삭제합니다. 저장 전까지는 화면에만 반영됩니다.</p>
       <div class="actions">
         <button class="reset" id="reset" type="button">초기화</button>
@@ -299,6 +361,14 @@
     const saveLayer = document.getElementById("saveLayer");
     const saveCancel = document.getElementById("saveCancel");
     const saveOk = document.getElementById("saveOk");
+    const extrasEl = document.getElementById("extras");
+    const looseMembersBox = document.getElementById("looseMembersBox");
+    const looseMembersTitle = document.getElementById("looseMembersTitle");
+    const looseMembersEl = document.getElementById("looseMembers");
+    const looseTeachersBox = document.getElementById("looseTeachersBox");
+    const looseTeachersTitle = document.getElementById("looseTeachersTitle");
+    const looseTeachersEl = document.getElementById("looseTeachers");
+    const LOOSE_KEY = "0-0-0";
 
     let builtSig = "";
     let seenError = "";
@@ -405,10 +475,33 @@
       return chip;
     }
 
+    function updateExtras() {
+      const shown = !looseMembersBox.hidden || !looseTeachersBox.hidden;
+      extrasEl.hidden = !shown;
+    }
+
+    function markEmptyTeachers() {
+      document.querySelectorAll('.cell[data-teacher="1"]').forEach(function (cell) {
+        const names = cell.querySelector(".names");
+        const empty = !names || !names.childElementCount;
+        cell.classList.toggle("no-member", empty);
+        const note = cell.querySelector(".empty-note");
+        if (empty && !note) {
+          const text = document.createElement("div");
+          text.className = "empty-note";
+          text.textContent = "학생 없음";
+          cell.insertBefore(text, names);
+        } else if (!empty && note) {
+          note.remove();
+        }
+      });
+    }
+
     function renderChips() {
       document.querySelectorAll(".cell .names").forEach(function (box) {
         box.replaceChildren();
       });
+      looseMembersEl.replaceChildren();
       const grouped = new Map();
       state.forEach(function (item) {
         if (item.deleted) return;
@@ -416,6 +509,15 @@
         if (!grouped.has(key)) grouped.set(key, []);
         grouped.get(key).push(item);
       });
+      const loose = grouped.get(LOOSE_KEY) || [];
+      grouped.delete(LOOSE_KEY);
+      loose.sort(function (a, b) { return a.label.localeCompare(b.label, "ko"); });
+      loose.forEach(function (item) {
+        looseMembersEl.appendChild(makeChip(item));
+      });
+      looseMembersBox.hidden = !loose.length;
+      looseMembersTitle.textContent = "반 미배정 학생 · " + loose.length + "명";
+      updateExtras();
       grouped.forEach(function (items, key) {
         const parts = key.split("-");
         const cell = document.querySelector(
@@ -432,6 +534,7 @@
           cell.appendChild(row);
         }
       });
+      markEmptyTeachers();
       requestAnimationFrame(fit);
     }
 
@@ -521,6 +624,7 @@
             if (!teacherName) cell.classList.add("no-teacher");
             place(cell, 3 + index, row);
             if (teacherName) {
+              cell.dataset.teacher = "1";
               const teacher = document.createElement("div");
               teacher.className = "teacher";
               teacher.textContent = teacherName;
@@ -541,6 +645,12 @@
       });
 
       scroller.replaceChildren(board);
+      const looseTeachers = (spec.loose_teachers || [])
+        .map(function (name) { return String(name || "").trim(); })
+        .filter(Boolean);
+      looseTeachersEl.textContent = looseTeachers.join(", ");
+      looseTeachersTitle.textContent = "반 미지정 담임 · " + looseTeachers.length + "명";
+      looseTeachersBox.hidden = !looseTeachers.length;
       renderChips();
       updateStatus();
     }
@@ -577,9 +687,7 @@
       event.preventDefault();
       event.stopPropagation();
       const chip = event.currentTarget;
-      const cell = chip.closest(".cell");
-      if (!cell) return;
-      selectCell(cell);
+      selectCell(chip.closest(".cell"));
       showPop(event.clientX, event.clientY, chip.dataset.id);
     }
 
