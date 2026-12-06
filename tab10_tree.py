@@ -158,11 +158,15 @@ def render(*, force_refresh: bool = False) -> None:
         st.error(f"회원 목록을 불러오지 못했습니다: {exc}")
         return
 
-    st.caption(f"총 {len(rows)}건")
-    if not rows:
-        st.info(f"{selected_year}년 표시할 회원이 없습니다.")
-    else:
-        _render_tree(rows)
+    with st.container(border=True):
+        st.markdown("**부서**")
+        st.caption(f"총 {len(rows)}건")
+        if not rows:
+            st.info(f"{selected_year}년 표시할 회원이 없습니다.")
+        else:
+            _render_tree(rows)
+    with st.container(border=True):
+        st.markdown("**운영단**")
     _render_chat(
         rows,
         messages_key="tree_messages",
