@@ -22,6 +22,8 @@ GRID_COLUMNS = (
     ("phone", "연락처"),
     ("address", "주소"),
 )
+VISIBLE_ROWS = 6
+GRID_ROW_HEIGHT = 35
 COLUMN_WIDTHS = {
     "연도": 80,
     "부": 56,
@@ -801,36 +803,6 @@ def render() -> None:
                 f" (건너뜀 {skipped}건)"
             )
 
-    try:
-        rows = _fetch_teachers(int(selected_year), version)
-    except Exception as exc:  # noqa: BLE001
-        st.error(f"담임 목록을 불러오지 못했습니다: {exc}")
-        rows = None
-
-    if rows is not None and not rows:
-        st.info(f"{selected_year}년 담임 정보가 없습니다.")
-    elif rows:
-        labels = [label for _key, label in GRID_COLUMNS]
-        generation = int(st.session_state.get("teacher_grid_generation", 0))
-        selected = st.dataframe(
-            _to_display_rows(rows),
-            hide_index=True,
-            use_container_width=True,
-            column_order=labels,
-            on_select="rerun",
-            selection_mode="single-row",
-            key=f"teacher_grid_{selected_year}_{generation}",
-            column_config={
-                label: st.column_config.TextColumn(
-                    label,
-                    width=COLUMN_WIDTHS[label],
-                    alignment="left" if label == "주소" else "center",
-                )
-                for label in labels
-            },
-        )
-        _queue_selected_row(rows, list(selected.selection.rows))
-
     st.markdown(
         """
         <style>
@@ -862,6 +834,47 @@ def render() -> None:
             margin-bottom: 0;
         }
         </style>
+        <div class="tree-section">
+            <p class="tree-title">데이터</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    try:
+        rows = _fetch_teachers(int(selected_year), version)
+    except Exception as exc:  # noqa: BLE001
+        st.error(f"담임 목록을 불러오지 못했습니다: {exc}")
+        rows = None
+
+    if rows is not None and not rows:
+        st.info(f"{selected_year}년 담임 정보가 없습니다.")
+    elif rows:
+        labels = [label for _key, label in GRID_COLUMNS]
+        generation = int(st.session_state.get("teacher_grid_generation", 0))
+        visible_rows = min(len(rows), VISIBLE_ROWS)
+        selected = st.dataframe(
+            _to_display_rows(rows),
+            hide_index=True,
+            use_container_width=True,
+            height=GRID_ROW_HEIGHT * (visible_rows + 1),
+            column_order=labels,
+            on_select="rerun",
+            selection_mode="single-row",
+            key=f"teacher_grid_{selected_year}_{generation}",
+            column_config={
+                label: st.column_config.TextColumn(
+                    label,
+                    width=COLUMN_WIDTHS[label],
+                    alignment="left" if label == "주소" else "center",
+                )
+                for label in labels
+            },
+        )
+        _queue_selected_row(rows, list(selected.selection.rows))
+
+    st.markdown(
+        """
         <div class="tree-section">
             <p class="tree-title">담임 정보</p>
             <p class="tree-hint">수정: 테이블에서 체크박스 선택</p>
