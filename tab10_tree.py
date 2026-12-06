@@ -142,6 +142,23 @@ def render(*, force_refresh: bool = False) -> None:
         @keyframes member-chat-spin {
             to { transform: rotate(360deg); }
         }
+        .tree-section {
+            margin: 0.15rem 0 0.2rem;
+            padding: 0 0 0.22rem;
+            border-bottom: 2px solid rgba(128, 128, 128, 0.55);
+            font-size: 1rem;
+            font-weight: 700;
+            line-height: 1.2;
+        }
+        .tree-section-next {
+            margin-top: 0.85rem;
+        }
+        [data-testid="stElementContainer"]:has(.tree-section) {
+            margin-bottom: 0.1rem;
+        }
+        [data-testid="stElementContainer"]:has(.tree-section) [data-testid="stMarkdownContainer"] {
+            margin-bottom: 0;
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -158,15 +175,13 @@ def render(*, force_refresh: bool = False) -> None:
         st.error(f"회원 목록을 불러오지 못했습니다: {exc}")
         return
 
-    with st.container(border=True):
-        st.markdown("**부서**")
-        st.caption(f"총 {len(rows)}건")
-        if not rows:
-            st.info(f"{selected_year}년 표시할 회원이 없습니다.")
-        else:
-            _render_tree(rows)
-    with st.container(border=True):
-        st.markdown("**운영단**")
+    st.markdown('<p class="tree-section">부서</p>', unsafe_allow_html=True)
+    st.caption(f"총 {len(rows)}건")
+    if not rows:
+        st.info(f"{selected_year}년 표시할 회원이 없습니다.")
+    else:
+        _render_tree(rows)
+    st.markdown('<p class="tree-section tree-section-next">운영단</p>', unsafe_allow_html=True)
     _render_chat(
         rows,
         messages_key="tree_messages",
