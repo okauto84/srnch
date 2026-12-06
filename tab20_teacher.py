@@ -871,17 +871,17 @@ def render() -> None:
             flex: 0 0 auto !important;
             width: auto !important;
         }
-        [data-testid="stVerticalBlock"]:has(.data-type-filter) {
+        [data-testid="stColumn"]:has(.data-type-filter) [data-testid="stVerticalBlock"] {
             gap: 0 !important;
         }
-        [data-testid="stVerticalBlock"]:has(.data-type-filter) [data-testid="stSelectbox"] [data-baseweb="select"] > div {
+        [data-testid="stColumn"]:has(.data-type-filter) [data-testid="stSelectbox"] [data-baseweb="select"] > div {
             min-height: 1.55rem !important;
             height: 1.55rem !important;
             padding-top: 0 !important;
             padding-bottom: 0 !important;
             font-size: 0.78rem !important;
         }
-        [data-testid="stVerticalBlock"]:has(.data-type-filter) [data-testid="stSelectbox"] [data-baseweb="select"] span {
+        [data-testid="stColumn"]:has(.data-type-filter) [data-testid="stSelectbox"] [data-baseweb="select"] span {
             font-size: 0.78rem !important;
             line-height: 1.2 !important;
         }
