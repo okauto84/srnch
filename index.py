@@ -31,9 +31,10 @@ st.markdown(
 )
 
 
-def _admin_password_ok() -> bool:
-    """ADMIN_PW와 입력값이 일치하면 관리 화면 접근을 허용한다."""
-    if st.session_state.get("admin_unlocked"):
+def _admin_password_ok(scope: str) -> bool:
+    """secrets의 ADMIN_PW와 입력값이 일치하면 해당 탭 접근을 허용한다."""
+    unlocked_key = f"{scope}_unlocked"
+    if st.session_state.get(unlocked_key):
         return True
 
     try:
@@ -49,11 +50,11 @@ def _admin_password_ok() -> bool:
     entered = st.text_input(
         "관리자 비밀번호",
         type="password",
-        key="admin_pw_input",
+        key=f"{scope}_pw_input",
     )
-    if st.button("확인", key="admin_pw_submit"):
+    if st.button("확인", key=f"{scope}_pw_submit"):
         if entered == expected:
-            st.session_state["admin_unlocked"] = True
+            st.session_state[unlocked_key] = True
             st.rerun()
         st.error("비밀번호가 올바르지 않습니다.")
     return False
@@ -76,7 +77,8 @@ if tab_tree.open:
 
 if tab_student.open:
     with tab_student:
-        tab11_student.render(force_refresh=True)
+        if _admin_password_ok("student"):
+            tab11_student.render(force_refresh=True)
 
 if tab_teacher.open:
     with tab_teacher:
@@ -84,5 +86,5 @@ if tab_teacher.open:
 
 if tab_admin.open:
     with tab_admin:
-        if _admin_password_ok():
+        if _admin_password_ok("admin"):
             tab90_admin.render()
