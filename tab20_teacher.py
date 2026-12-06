@@ -808,8 +808,8 @@ def render() -> None:
         <style>
         .tree-section {
             margin: 0.15rem 0 0.2rem;
-            padding: 0 0 0.22rem;
-            border-bottom: 2px solid rgba(128, 128, 128, 0.55);
+            padding: 0.22rem 0 0;
+            border-top: 2px solid rgba(128, 128, 128, 0.55);
             line-height: 1.2;
         }
         .tree-section .tree-title {
@@ -853,9 +853,9 @@ def render() -> None:
         }
         [data-testid="stHorizontalBlock"]:has(.data-filter-label) {
             align-items: center !important;
-            border-bottom: 2px solid rgba(128, 128, 128, 0.55);
+            border-top: 2px solid rgba(128, 128, 128, 0.55);
             margin: 0.15rem 0 0.45rem;
-            padding-bottom: 0.22rem;
+            padding-top: 0.22rem;
             gap: 0.45rem;
         }
         [data-testid="stHorizontalBlock"]:has(.data-filter-label) [data-testid="stMarkdownContainer"] {

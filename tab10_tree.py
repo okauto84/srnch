@@ -283,8 +283,8 @@ def render(*, force_refresh: bool = False) -> None:
         }
         .tree-section {
             margin: 0.15rem 0 0.2rem;
-            padding: 0 0 0.22rem;
-            border-bottom: 2px solid rgba(128, 128, 128, 0.55);
+            padding: 0.22rem 0 0;
+            border-top: 2px solid rgba(128, 128, 128, 0.55);
             font-size: 1rem;
             font-weight: 700;
             line-height: 1.2;
@@ -317,9 +317,9 @@ def render(*, force_refresh: bool = False) -> None:
             align-items: center !important;
             flex-wrap: nowrap !important;
             gap: 0.35rem !important;
-            margin: 0 0 0.2rem !important;
-            padding-bottom: 0.22rem;
-            border-bottom: 2px solid rgba(128, 128, 128, 0.55);
+            margin: 0.15rem 0 0.2rem !important;
+            padding-top: 0.22rem;
+            border-top: 2px solid rgba(128, 128, 128, 0.55);
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"] {
             display: flex !important;
