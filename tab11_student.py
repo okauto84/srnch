@@ -982,7 +982,7 @@ def _org_saved_text(moved: int, deleted: int) -> str:
 
 def _render_org_board(year: int, rows: list[dict]) -> None:
     """인원 현황 위 조직 구분. 이동·삭제는 화면 메모리에 두고 저장 때 DB에 반영한다."""
-    st.markdown("**조직 구분**")
+    st.markdown('<p class="tree-section">조직 구분</p>', unsafe_allow_html=True)
     saved = st.session_state.pop("org_saved_msg", "")
     error = st.session_state.pop("org_error_msg", "")
     if saved:
@@ -1109,11 +1109,18 @@ def render(*, force_refresh: bool = False) -> None:
         [data-testid="stElementContainer"]:has([data-testid="stCustomComponentV1"]) + [data-testid="stElementContainer"] {
             margin-top: -0.85rem !important;
         }
-        .roster-title {
-            margin: 0 0 0.1rem 0 !important;
-            line-height: 1.25;
+        .tree-section {
+            margin: 0.15rem 0 0.2rem;
+            padding: 0 0 0.22rem;
+            border-bottom: 2px solid rgba(128, 128, 128, 0.55);
+            font-size: 1rem;
+            font-weight: 700;
+            line-height: 1.2;
         }
-        [data-testid="stElementContainer"]:has(.roster-title) [data-testid="stMarkdownContainer"] {
+        [data-testid="stElementContainer"]:has(.tree-section) {
+            margin-bottom: 0.1rem;
+        }
+        [data-testid="stElementContainer"]:has(.tree-section) [data-testid="stMarkdownContainer"] {
             margin-bottom: 0;
         }
         [data-testid="stCaptionContainer"] {
@@ -1254,7 +1261,7 @@ def render(*, force_refresh: bool = False) -> None:
     if indexed:
         _render_org_board(int(selected_year), indexed)
 
-    st.markdown('<p class="roster-title"><strong>인원 현황</strong></p>', unsafe_allow_html=True)
+    st.markdown('<p class="tree-section">인원 현황</p>', unsafe_allow_html=True)
     st.caption(f"총 {len(indexed)}건")
     if not indexed:
         st.info(f"{selected_year}년 표시할 회원이 없습니다.")

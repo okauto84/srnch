@@ -742,7 +742,28 @@ def render() -> None:
                 f" (건너뜀 {skipped}건)"
             )
 
-    st.markdown("**담임 정보**")
+    st.markdown(
+        """
+        <style>
+        .tree-section {
+            margin: 0.15rem 0 0.2rem;
+            padding: 0 0 0.22rem;
+            border-bottom: 2px solid rgba(128, 128, 128, 0.55);
+            font-size: 1rem;
+            font-weight: 700;
+            line-height: 1.2;
+        }
+        [data-testid="stElementContainer"]:has(.tree-section) {
+            margin-bottom: 0.1rem;
+        }
+        [data-testid="stElementContainer"]:has(.tree-section) [data-testid="stMarkdownContainer"] {
+            margin-bottom: 0;
+        }
+        </style>
+        <p class="tree-section">담임 정보</p>
+        """,
+        unsafe_allow_html=True,
+    )
     if st.session_state.get("teacher_input_type") not in TEACHER_TYPE_OPTIONS:
         st.session_state["teacher_input_type"] = TEACHER_TYPE_OPTIONS[0]
     col_year, col_part, col_grade, col_class, col_name, col_phone, col_type, col_type2 = st.columns(
