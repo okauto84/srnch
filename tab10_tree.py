@@ -54,23 +54,54 @@ def _class_label(rows: list[dict], klass: int) -> str:
     return head
 
 
-def _render_tree(rows: list[dict]) -> None:
+def _dept_list_state(fold: bool, unfold: bool) -> tuple[bool, int]:
+    """접기·펼치기 클릭을 부서 목록 전체의 열림 상태로 바꾼다."""
+    opened = bool(st.session_state.get("tree_dept_open", False))
+    generation = int(st.session_state.get("tree_dept_gen", 0))
+    if fold:
+        opened = False
+        generation += 1
+    elif unfold:
+        opened = True
+        generation += 1
+    st.session_state["tree_dept_open"] = opened
+    st.session_state["tree_dept_gen"] = generation
+    return opened, generation
+
+
+def _render_tree(rows: list[dict], *, opened: bool, generation: int) -> None:
     tree, loose = _group_rows(rows)
     for part in sorted(tree):
         grades = tree[part]
         part_count = sum(len(members) for classes in grades.values() for members in classes.values())
-        with st.expander(f"유년{part}부 · {part_count}명", expanded=False):
+        with st.expander(
+            f"유년{part}부 · {part_count}명",
+            expanded=opened,
+            key=f"tree_part_{generation}_{part}",
+        ):
             for grade in sorted(grades):
                 classes = grades[grade]
                 grade_count = sum(len(members) for members in classes.values())
-                with st.expander(f"{grade}학년 · {grade_count}명", expanded=False):
+                with st.expander(
+                    f"{grade}학년 · {grade_count}명",
+                    expanded=opened,
+                    key=f"tree_grade_{generation}_{part}_{grade}",
+                ):
                     for klass in sorted(classes):
                         members = classes[klass]
-                        with st.expander(_class_label(members, klass), expanded=False):
+                        with st.expander(
+                            _class_label(members, klass),
+                            expanded=opened,
+                            key=f"tree_class_{generation}_{part}_{grade}_{klass}",
+                        ):
                             for member in members:
                                 st.write(_member_text(member))
     if loose:
-        with st.expander(f"미배정 · {len(loose)}명", expanded=False):
+        with st.expander(
+            f"미배정 · {len(loose)}명",
+            expanded=opened,
+            key=f"tree_loose_{generation}",
+        ):
             for member in loose:
                 st.write(_member_text(member))
 
@@ -150,14 +181,58 @@ def render(*, force_refresh: bool = False) -> None:
             font-weight: 700;
             line-height: 1.2;
         }
+        .tree-section-label {
+            margin: 0;
+            padding: 0;
+            border-bottom: 0;
+            font-size: 1rem;
+            font-weight: 700;
+            line-height: 1.2;
+        }
+        .tree-section-bar {
+            height: 2px;
+            margin: 0.15rem 0 0.25rem;
+            background: rgba(128, 128, 128, 0.55);
+        }
         .tree-section-next {
             margin-top: 0.85rem;
         }
         [data-testid="stElementContainer"]:has(.tree-section) {
             margin-bottom: 0.1rem;
         }
-        [data-testid="stElementContainer"]:has(.tree-section) [data-testid="stMarkdownContainer"] {
+        [data-testid="stElementContainer"]:has(.tree-section) [data-testid="stMarkdownContainer"],
+        [data-testid="stElementContainer"]:has(.tree-section-label) [data-testid="stMarkdownContainer"],
+        [data-testid="stElementContainer"]:has(.tree-section-bar) [data-testid="stMarkdownContainer"] {
             margin-bottom: 0;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) {
+            align-items: center;
+            flex-wrap: nowrap !important;
+            gap: 0.35rem !important;
+            margin-bottom: 0;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"] {
+            flex: 0 0 auto !important;
+            width: auto !important;
+            min-width: 0 !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"]:nth-child(1) {
+            flex-basis: 2.5rem !important;
+            width: 2.5rem !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"]:last-child {
+            flex: 1 1 auto !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] button {
+            min-height: 0;
+            height: 1.4rem;
+            padding: 0 0.4rem;
+            border-radius: 6px;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] button p {
+            font-size: 0.72rem;
+            font-weight: 700;
+            line-height: 1.1;
         }
         </style>
         """,
@@ -175,12 +250,23 @@ def render(*, force_refresh: bool = False) -> None:
         st.error(f"회원 목록을 불러오지 못했습니다: {exc}")
         return
 
-    st.markdown('<p class="tree-section">부서</p>', unsafe_allow_html=True)
+    title_col, fold_col, unfold_col, _ = st.columns(
+        [1, 1, 1, 6],
+        vertical_alignment="center",
+    )
+    with title_col:
+        st.markdown('<p class="tree-section-label">부서</p>', unsafe_allow_html=True)
+    with fold_col:
+        fold = st.button("접기", key="tree_dept_fold")
+    with unfold_col:
+        unfold = st.button("펼치기", key="tree_dept_unfold")
+    opened, generation = _dept_list_state(fold, unfold)
+    st.markdown('<div class="tree-section-bar"></div>', unsafe_allow_html=True)
     st.caption(f"총 {len(rows)}건")
     if not rows:
         st.info(f"{selected_year}년 표시할 회원이 없습니다.")
     else:
-        _render_tree(rows)
+        _render_tree(rows, opened=opened, generation=generation)
     st.markdown('<p class="tree-section tree-section-next">운영단</p>', unsafe_allow_html=True)
     _render_chat(
         rows,
