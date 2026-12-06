@@ -10,7 +10,7 @@ from supabase import create_client
 
 _LEGACY_GROUP_RE = re.compile(r"^(\d+)-(\d+)-(\d+)$")
 YEAR_OPTIONS = (2026, 2027)
-TEACHER_TYPE_OPTIONS = ("담임", "기섬부", "행정팀", "찬양팀", "새친구팀")
+TEACHER_TYPE_OPTIONS = ("담임", "기섬부", "행정팀", "찬양팀", "새친구팀", "사랑팀")
 GRID_COLUMNS = (
     ("year", "연도"),
     ("part", "부"),
@@ -177,7 +177,7 @@ def _teacher_type(value: object) -> str:
     """유형1은 정해진 항목만 저장한다."""
     text = str(value or "").strip()
     if text not in TEACHER_TYPE_OPTIONS:
-        raise ValueError("유형1은 담임, 기섬부, 행정팀, 찬양팀, 새친구팀 중에서 선택하세요.")
+        raise ValueError("유형1은 담임, 기섬부, 행정팀, 찬양팀, 새친구팀, 사랑팀 중에서 선택하세요.")
     return text
 
 
