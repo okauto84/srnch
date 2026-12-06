@@ -1,4 +1,4 @@
-"""목록 탭: srnch_members 조회, 조직 구분 편집."""
+"""반배정 탭: srnch_members 조회, 조직 구분 편집."""
 
 from __future__ import annotations
 

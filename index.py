@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import streamlit as st
 
-import tab10_list
-import tab11_teacher
+import tab10_tree
+import tab11_student
+import tab20_teacher
 import tab90_admin
 
 st.set_page_config(
@@ -62,20 +63,24 @@ def _admin_password_ok() -> bool:
 st.markdown("### 새꿈이")
 
 # 메뉴 탭 + 하단 콘텐츠 영역
-# 반배정 탭을 고르면 다시 실행해 DB에서 members를 다시 읽는다.
-tab_list, tab_teacher, tab_admin = st.tabs(
-    ["반배정", "담임정보", "ADMIN"],
+# 목록·반배정 탭을 고르면 다시 실행해 DB에서 members를 다시 읽는다.
+tab_tree, tab_student, tab_teacher, tab_admin = st.tabs(
+    ["목록", "반배정", "담임정보", "ADMIN"],
     key="main_tabs",
     on_change="rerun",
 )
 
-if tab_list.open:
-    with tab_list:
-        tab10_list.render(force_refresh=True)
+if tab_tree.open:
+    with tab_tree:
+        tab10_tree.render(force_refresh=True)
+
+if tab_student.open:
+    with tab_student:
+        tab11_student.render(force_refresh=True)
 
 if tab_teacher.open:
     with tab_teacher:
-        tab11_teacher.render()
+        tab20_teacher.render()
 
 if tab_admin.open:
     with tab_admin:
