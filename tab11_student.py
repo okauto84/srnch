@@ -1130,7 +1130,7 @@ def render(*, force_refresh: bool = False) -> None:
             margin-top: 0 !important;
             margin-bottom: 0.15rem !important;
         }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) {
+        [data-testid="stVerticalBlock"]:has(.member-quick-add):not(:has([data-testid="stTabs"])) {
             gap: 0.15rem;
         }
         [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stTextInput"] {
