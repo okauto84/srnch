@@ -53,9 +53,9 @@ def _supabase_url(project: str) -> str:
     return f"https://{project}.supabase.co"
 
 
-# srnch_teacher 기본 키. 이 값이 모두 맞을 때만 한 행을 고치거나 지운다.
-TEACHER_KEY_FIELDS = ("year", "teacher_name", "part", "grade", "class")
-TEACHER_KEY_SELECT = "year,teacher_name,part,grade,class"
+# srnch_teacher 기본 키. 이 네 값이 모두 맞을 때만 한 행을 고치거나 지운다.
+TEACHER_KEY_FIELDS = ("year", "teacher_name", "part", "member_type1")
+TEACHER_KEY_SELECT = "year,teacher_name,part,member_type1"
 
 
 def _client():
@@ -74,74 +74,90 @@ def _parse_positive_int(value: object) -> int | None:
 
 
 def _optional_org_int(value: object) -> int | None:
-    """부·학년·반은 비워 둘 수 있다. 값이 있으면 1 이상의 정수만 받는다."""
+    """학년·반은 비워 둘 수 있다. 값이 있으면 1 이상의 정수만 받는다."""
     text = str(value if value is not None else "").strip()
     if not text:
         return None
     number = _parse_positive_int(text)
     if number is None:
-        raise ValueError("부, 학년, 반은 비우거나 1 이상의 숫자로 입력하세요.")
+        raise ValueError("학년, 반은 비우거나 1 이상의 숫자로 입력하세요.")
     return number
+
+
+def _require_part(value: object) -> int:
+    """부는 기본 키라 비울 수 없다."""
+    number = _parse_positive_int(value)
+    if number is None:
+        raise ValueError("부는 1 이상의 숫자로 입력하세요.")
+    return number
+
+
+def _required_type(value: object) -> str:
+    """삭제 키로 쓰는 유형1. 저장값 그대로 보내고, 비어 있으면 거부한다."""
+    text = str(value or "").strip()
+    if not text:
+        raise ValueError("유형1을 선택하세요.")
+    return text
 
 
 def _make_teacher_key(
     year: int,
     teacher_name: str,
     part: object,
-    grade: object,
-    klass: object,
+    member_type1: object,
 ) -> dict:
-    """기본 키를 정규화한다. 부·학년·반은 비어 있을 수 있다."""
+    """기본 키 네 값을 정규화한다. 하나라도 없으면 저장할 수 없다."""
     name = str(teacher_name).strip()
     if not isinstance(year, int):
         year = int(year)
     if not name:
-        raise ValueError("담임 키(year, teacher_name)가 완전하지 않습니다.")
+        raise ValueError("이름을 입력하세요.")
     return {
         "year": year,
         "teacher_name": name,
-        "part": _optional_org_int(part),
-        "grade": _optional_org_int(grade),
-        "class": _optional_org_int(klass),
+        "part": _require_part(part),
+        "member_type1": _teacher_type(member_type1),
     }
 
 
 def _as_teacher_key(raw: dict | None) -> dict:
-    """세션/선택 값에서 기본 키만 뽑아 검증한다."""
+    """세션/선택 값에서 기본 키 네 값만 뽑아 검증한다."""
     if not raw:
         raise ValueError("담임 키가 없습니다.")
     source = dict(raw)
-    if any(source.get(field) in (None, "") for field in ("part", "grade", "class")):
+    if source.get("part") in (None, ""):
         match = _LEGACY_GROUP_RE.fullmatch(str(source.get("children_group_div") or "").strip())
         if match:
-            source["part"], source["grade"], source["class"] = (
-                int(part) for part in match.groups()
-            )
-    missing = [field for field in ("year", "teacher_name") if source.get(field) in (None, "")]
-    if missing:
-        raise ValueError(
-            "담임 키가 완전하지 않습니다: " + ", ".join(missing)
+            source["part"] = int(match.group(1))
+    missing = [
+        label
+        for field, label in (
+            ("year", "연도"),
+            ("teacher_name", "이름"),
+            ("part", "부"),
+            ("member_type1", "유형1"),
         )
-    return _make_teacher_key(
-        int(source["year"]),
-        str(source["teacher_name"]),
-        source["part"],
-        source["grade"],
-        source["class"],
-    )
+        if source.get(field) in (None, "")
+    ]
+    if missing:
+        raise ValueError("필수 항목이 없습니다: " + ", ".join(missing))
+    return {
+        "year": int(source["year"]),
+        "teacher_name": str(source["teacher_name"]).strip(),
+        "part": _require_part(source["part"]),
+        "member_type1": _required_type(source["member_type1"]),
+    }
 
 
 def _filter_by_teacher_key(query, key: dict):
-    """연도·이름과 부·학년·반이 같은 행만 고른다. 빈 조직은 빈 값끼리 맞춘다."""
+    """연도·이름·부·유형1이 같은 행만 고른다."""
     key = _as_teacher_key(key)
-    query = query.eq("year", key["year"]).eq("teacher_name", key["teacher_name"])
-    for field in ("part", "grade", "class"):
-        value = key[field]
-        if value is None:
-            query = query.is_(field, "null")
-        else:
-            query = query.eq(field, value)
-    return query
+    return (
+        query.eq("year", key["year"])
+        .eq("teacher_name", key["teacher_name"])
+        .eq("part", key["part"])
+        .eq("member_type1", key["member_type1"])
+    )
 
 
 def _require_one_row(rows: list | None, action: str) -> dict:
@@ -150,7 +166,7 @@ def _require_one_row(rows: list | None, action: str) -> dict:
     if len(rows) != 1:
         raise RuntimeError(
             f"{action} 대상이 {len(rows)}건입니다. "
-            "year, teacher_name, part, grade, class 키가 한 행만 가리켜야 합니다."
+            "year, teacher_name, part, member_type1 키가 한 행만 가리켜야 합니다."
         )
     return rows[0]
 
@@ -197,12 +213,13 @@ def _teacher_payload(
     member_type1: str,
     member_type2: str,
 ) -> dict:
-    key = _make_teacher_key(year, teacher_name, part, grade, klass)
+    key = _make_teacher_key(year, teacher_name, part, member_type1)
     return {
         **key,
+        "grade": _optional_org_int(grade),
+        "class": _optional_org_int(klass),
         "phone": phone or None,
         "address": address or None,
-        "member_type1": _teacher_type(member_type1),
         "member_type2": _optional_text(member_type2),
     }
 
@@ -248,33 +265,19 @@ def _update_teacher(
     member_type1: str,
     member_type2: str,
 ) -> None:
-    """선택한 행만, 기본 키 조건으로 고친다."""
+    """선택한 행만, 기본 키 네 값으로 고친다. 키 자체는 바꾸지 않는다."""
     old_key = _as_teacher_key(edit_key)
-    new_key = _make_teacher_key(year, teacher_name, part, grade, klass)
-    member_type1 = _teacher_type(member_type1)
-    member_type2_value = _optional_text(member_type2)
-    if old_key == new_key:
-        # 키가 같으면 연락처·주소·유형만 바꿔 다른 행 키를 건드리지 않는다.
-        payload = {
-            "phone": phone or None,
-            "address": address or None,
-            "member_type1": member_type1,
-            "member_type2": member_type2_value,
-            "updated_at": _today(),
-        }
-    else:
-        payload = _teacher_payload(
-            year,
-            part,
-            grade,
-            klass,
-            teacher_name,
-            phone,
-            address,
-            member_type1,
-            member_type2,
-        )
-        payload["updated_at"] = _today()
+    new_key = _make_teacher_key(year, teacher_name, part, member_type1)
+    if old_key != new_key:
+        raise ValueError("기본 키가 바뀌었습니다. 같은 연도, 이름, 부, 유형1만 수정할 수 있습니다.")
+    payload = {
+        "grade": _optional_org_int(grade),
+        "class": _optional_org_int(klass),
+        "phone": phone or None,
+        "address": address or None,
+        "member_type2": _optional_text(member_type2),
+        "updated_at": _today(),
+    }
 
     response = _filter_by_teacher_key(
         _client().table("srnch_teacher").update(payload),
@@ -284,7 +287,7 @@ def _update_teacher(
 
 
 def _delete_teacher(key: dict) -> None:
-    """기본 키 세 조건이 모두 같은 한 행만 지운다."""
+    """year, teacher_name, part, member_type1이 모두 같은 한 행만 지운다."""
     key = _as_teacher_key(key)
     response = _filter_by_teacher_key(
         _client().table("srnch_teacher").delete(),
@@ -328,16 +331,15 @@ def _copy_teachers_to_next_year(source_year: int) -> tuple[int, int, int]:
 
     existing_rows = (
         client.table("srnch_teacher")
-        .select("teacher_name,part,grade,class")
+        .select("teacher_name,part,member_type1")
         .eq("year", target_year)
         .execute()
     ).data or []
     existing_keys = {
         (
-            str(row.get("teacher_name") or ""),
+            str(row.get("teacher_name") or "").strip(),
             _parse_positive_int(row.get("part")),
-            _parse_positive_int(row.get("grade")),
-            _parse_positive_int(row.get("class")),
+            str(row.get("member_type1") or "").strip(),
         )
         for row in existing_rows
     }
@@ -350,14 +352,15 @@ def _copy_teachers_to_next_year(source_year: int) -> tuple[int, int, int]:
         if not name:
             skipped += 1
             continue
+        type1 = str(row.get("member_type1") or "").strip()
         try:
-            part = _optional_org_int(row.get("part"))
+            part = _require_part(row.get("part"))
             grade = _optional_org_int(row.get("grade"))
             klass = _optional_org_int(row.get("class"))
         except ValueError:
             skipped += 1
             continue
-        if (name, part, grade, klass) in existing_keys:
+        if not type1 or (name, part, type1) in existing_keys:
             skipped += 1
             continue
         payloads.append(
@@ -369,7 +372,7 @@ def _copy_teachers_to_next_year(source_year: int) -> tuple[int, int, int]:
                 "class": klass,
                 "phone": row.get("phone"),
                 "address": row.get("address"),
-                "member_type1": row.get("member_type1"),
+                "member_type1": type1,
                 "member_type2": row.get("member_type2"),
                 "created_at": today,
                 "updated_at": today,
@@ -435,9 +438,8 @@ def _remember_saved(key: dict) -> None:
     st.session_state["teacher_loaded_sig"] = (
         str(key["year"]),
         str(key["part"]),
-        str(key["grade"]),
-        str(key["class"]),
         key["teacher_name"],
+        key["member_type1"],
     )
 
 
@@ -454,47 +456,54 @@ def _handle_save(
 ) -> int | None:
     phone_text = phone_text.strip()
     address_text = address_text.strip()
-    parsed = _parse_teacher_key(year_text, part_text, grade_text, class_text, name_text)
+    parsed = _parse_teacher_key(
+        year_text,
+        part_text,
+        grade_text,
+        class_text,
+        name_text,
+        member_type1,
+    )
     if parsed is None:
         return None
-    year, part, grade, klass, name_text = parsed
-    new_key = _make_teacher_key(year, name_text, part, grade, klass)
+    year, part, grade, klass, name_text, member_type1 = parsed
+    new_key = _make_teacher_key(year, name_text, part, member_type1)
 
     edit_raw = st.session_state.get("teacher_edit_key")
     try:
         edit_key = _as_teacher_key(edit_raw) if edit_raw else None
-        # 선택한 행과 키가 같을 때만 수정한다.
-        # 키가 다르면 신규 추가다. 예전처럼 이전 행 키를 바꿔 쓰면
-        # 강미옥 행이 김지영으로 바뀌며 사라지는 일이 난다.
+        # 선택한 행과 키 네 값이 같을 때만 수정한다.
+        # 연도·이름·부·유형1이 다르면 새 행이다. 이전 행의 키를 바꿔 쓰면
+        # 다른 사람 행이 사라진다.
         if edit_key and _same_teacher(edit_key, new_key):
             _update_teacher(
                 edit_key,
                 new_key["year"],
                 new_key["part"],
-                new_key["grade"],
-                new_key["class"],
+                grade,
+                klass,
                 new_key["teacher_name"],
                 phone_text,
                 address_text,
-                member_type1,
+                new_key["member_type1"],
                 member_type2,
             )
         else:
             if _teacher_exists(new_key):
                 _alert(
                     "이미 같은 데이터가 있습니다: "
-                    f"{new_key['year']} / {new_key['part']}부 {new_key['grade']}학년 {new_key['class']}반 / {new_key['teacher_name']}"
+                    f"{new_key['year']} / {new_key['part']}부 / {new_key['teacher_name']} / {new_key['member_type1']}"
                 )
                 return None
             _save_teacher(
                 new_key["year"],
                 new_key["part"],
-                new_key["grade"],
-                new_key["class"],
+                grade,
+                klass,
                 new_key["teacher_name"],
                 phone_text,
                 address_text,
-                member_type1,
+                new_key["member_type1"],
                 member_type2,
             )
     except Exception as exc:  # noqa: BLE001
@@ -595,22 +604,27 @@ def _parse_teacher_key(
     grade_text: str,
     class_text: str,
     name_text: str,
-) -> tuple[int, int, int, int, str] | None:
+    member_type1: str,
+) -> tuple[int, int, int | None, int | None, str, str] | None:
+    """저장·삭제 전 필수 키와 학년·반을 검사한다."""
     year_text = year_text.strip()
     part_text = part_text.strip()
     grade_text = grade_text.strip()
     class_text = class_text.strip()
     name_text = name_text.strip()
+    member_type1 = str(member_type1 or "").strip()
     missing = [
         label
         for label, value in (
             ("연도", year_text),
+            ("부", part_text),
             ("이름", name_text),
+            ("유형1", member_type1),
         )
         if not value
     ]
     if missing:
-        _alert("빈칸이 있습니다: " + ", ".join(missing))
+        _alert("필수 항목을 입력하세요: " + ", ".join(missing))
         return None
     try:
         year = int(year_text)
@@ -621,13 +635,20 @@ def _parse_teacher_key(
         _alert("연도는 2000년부터 2100년까지 입력하세요.")
         return None
     try:
-        part = _optional_org_int(part_text)
+        part = _require_part(part_text)
+    except ValueError as exc:
+        _alert(str(exc))
+        return None
+    if member_type1 not in TEACHER_TYPE_OPTIONS:
+        _alert("유형1은 담임, 기섬부, 행정팀, 찬양팀, 새친구팀, 사랑팀 중에서 선택하세요.")
+        return None
+    try:
         grade = _optional_org_int(grade_text)
         klass = _optional_org_int(class_text)
     except ValueError as exc:
         _alert(str(exc))
         return None
-    return year, part, grade, klass, name_text
+    return year, part, grade, klass, name_text, member_type1
 
 
 def _handle_delete(
@@ -636,19 +657,27 @@ def _handle_delete(
     grade_text: str,
     class_text: str,
     name_text: str,
+    member_type1: str,
 ) -> bool:
-    """선택한 행의 기본 키로만 삭제한다. 선택이 없으면 입력 칸의 세 키로 삭제한다."""
+    """year, teacher_name, part, member_type1로만 한 행을 지운다."""
     edit_raw = st.session_state.get("teacher_edit_key")
     try:
         if edit_raw:
-            # 그리드에서 고른 행의 키만 사용한다. 입력 칸을 바꿔도 다른 행이 지워지지 않는다.
+            # 그리드에서 고른 행의 키만 보낸다. 입력 칸을 바꿔도 다른 행이 지워지지 않는다.
             key = _as_teacher_key(edit_raw)
         else:
-            parsed = _parse_teacher_key(year_text, part_text, grade_text, class_text, name_text)
+            parsed = _parse_teacher_key(
+                year_text,
+                part_text,
+                grade_text,
+                class_text,
+                name_text,
+                member_type1,
+            )
             if parsed is None:
                 return False
-            year, part, grade, klass, name = parsed
-            key = _make_teacher_key(year, name, part, grade, klass)
+            year, part, _grade, _klass, name, member_type1 = parsed
+            key = _make_teacher_key(year, name, part, member_type1)
         _delete_teacher(key)
     except Exception as exc:  # noqa: BLE001
         _alert(f"삭제하지 못했습니다: {exc}")
@@ -693,19 +722,25 @@ def _queue_selected_row(rows: list[dict], selected: list[int]) -> None:
     grade = row.get("grade")
     klass = row.get("class")
     name = str(row.get("teacher_name") or "")
-    sig = (str(year), str(part), str(grade), str(klass), name)
+    member_type1 = str(row.get("member_type1") or "").strip()
+    sig = (str(year), str(part), name, member_type1)
     if sig == st.session_state.get("teacher_loaded_sig"):
         return
     try:
-        key = _make_teacher_key(year, name, part, grade, klass)
+        key = {
+            "year": year,
+            "teacher_name": name.strip(),
+            "part": _require_part(part),
+            "member_type1": _required_type(member_type1),
+        }
     except ValueError:
         return
     st.session_state["teacher_loaded_sig"] = sig
     st.session_state["teacher_pending_fill"] = {
         "year": str(year),
-        "part": "" if key["part"] is None else str(key["part"]),
-        "grade": "" if key["grade"] is None else str(key["grade"]),
-        "class": "" if key["class"] is None else str(key["class"]),
+        "part": str(key["part"]),
+        "grade": "" if grade is None else str(grade),
+        "class": "" if klass is None else str(klass),
         "name": name,
         "phone": "" if row.get("phone") is None else str(row.get("phone")),
         "member_type1": (
@@ -842,7 +877,14 @@ def render() -> None:
             st.rerun()
 
     if deleted:
-        if _handle_delete(year_text, part_text, grade_text, class_text, name_text):
+        if _handle_delete(
+            year_text,
+            part_text,
+            grade_text,
+            class_text,
+            name_text,
+            member_type1,
+        ):
             st.session_state["teacher_deleted_msg"] = True
             st.rerun()
 
