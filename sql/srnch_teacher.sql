@@ -28,7 +28,7 @@ create table public.srnch_teacher (
     constraint srnch_teacher_name_not_blank
         check (btrim(teacher_name) <> ''),
     constraint srnch_teacher_type1_options
-        check (member_type1 in ('담임', '기섬부', '행정팀', '찬양팀', '새친구팀', '사랑팀'))
+        check (member_type1 in ('담임', '기섬부', '행정팀', '찬양팀', '새친구팀', '사랑팀', '예배지원팀', '공과팀'))
 );
 
 comment on table public.srnch_teacher is '담임 정보';

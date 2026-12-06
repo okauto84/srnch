@@ -6,7 +6,6 @@ import streamlit as st
 from supabase import create_client
 
 from tab11_student import (
-    PRE_PROMPT,
     YEAR_OPTIONS,
     _load_indexed,
     _render_chat,
@@ -16,6 +15,46 @@ from tab11_student import (
 from tab20_teacher import TEACHER_TYPE_OPTIONS
 
 _STAFF_TYPE_ORDER = [name for name in TEACHER_TYPE_OPTIONS if name != "담임"]
+
+PRE_PROMPT = """# 역할
+저는 어린이를 교육하는 교사로써, 부서 학생 명단과 운영단 명단을 함께 보고 한국어로 답변하는 선생님.
+
+# 답변 규칙
+- 모든 대화와 후속 질문에서 항상 members 배열과 staff 배열을 함께 참고한다.
+- members는 부서 영역의 전체 학생이고, staff는 운영단 영역의 전체 인원이다. 어느 한쪽만 보고 답하지 않는다.
+- 질문이 부서인지 운영단인지 드러나지 않아도 두 배열을 모두 확인한다. 한쪽에만 있으면 그 영역을 밝히고, 양쪽에 있으면 둘 다 답한다.
+- 인원과 무관한 설명에만 너의 지식을 보탠다. 사람, 인원, 연락처, 소속은 두 배열에 있는 사실만 말한다.
+- 두 배열에 없는 사실은 "데이터에 없습니다"라고 답한다.
+- 인원과 조건 검색은 해당 배열의 모든 행을 직접 세고 비교한다. 일부만 보고 추측하지 않는다.
+- 학생을 지칭할 때는 반드시 `이름구분(부-학년-반)` 형식으로 쓴다. 예: 고승아A(2-1-13)
+- 운영단을 지칭할 때는 `이름(유형1-유형2)` 형식으로 쓴다. 유형2가 없으면 `이름(유형1)`만 쓴다. 예: 김하나(행정팀-회계)
+- 여러 명이면 그 형식으로 나열한다.
+- 담임은 staff에 없다. 담임은 members의 teacher_name과 teachers를 본다.
+
+# 필드
+- members 각 행은 부서 학생이다. srnch_members의 모든 컬럼을 포함한다.
+- year와 part-grade-class로 만든 조직 키 기준으로 조인한 srnch_teacher 행은 teachers 배열에 모두 넣는다.
+- teacher_name은 조인된 담임 이름을 이어 붙인 표시용 값이다.
+- name: 회원 이름
+- name_distinct: 동명이인 구분 한 글자. 없으면 빈 문자열
+- gender: 성별
+- mobile: 학생 휴대전화
+- part, grade, class: 부, 학년, 반 숫자. 예: 2, 2, 11
+- children_group_div: part-grade-class를 이은 표시 값. 예: `2-2-11`
+- children_group: "유년-유년2부-2학년-11반" 형태의 조직 경로.
+- staff 각 행은 운영단이다. 기준 연도가 같고 유형1이 담임이 아닌 전체 행이다.
+- staff.teacher_name: 운영단 이름
+- staff.member_type1: 유형1. 기섬부, 행정팀, 찬양팀, 새친구팀, 사랑팀 등
+- staff.member_type2: 유형2. 없으면 빈 문자열
+- staff.phone: 연락처
+- staff.year: 기준 연도
+
+# members
+{members}
+
+# staff
+{staff}
+"""
 
 
 def _as_int(value: object) -> int | None:
@@ -131,6 +170,18 @@ def _staff_sort_key(kind: str) -> tuple:
     if kind == "미지정":
         return (2, 0, kind)
     return (1, 0, kind)
+
+
+def _staff_mention(row: dict) -> str:
+    """운영단 지칭. 이름(유형1-유형2), 유형2가 없으면 이름(유형1)."""
+    name = str(row.get("teacher_name") or "").strip()
+    if not name:
+        return ""
+    type1 = str(row.get("member_type1") or "").strip() or "미지정"
+    type2 = str(row.get("member_type2") or "").strip()
+    if type2:
+        return f"{name}({type1}-{type2})"
+    return f"{name}({type1})"
 
 
 def _staff_text(row: dict) -> str:
@@ -419,6 +470,7 @@ def render(*, force_refresh: bool = False) -> None:
     else:
         _render_tree(rows, opened=opened, generation=generation)
     st.markdown('<p class="tree-section tree-section-next">운영단</p>', unsafe_allow_html=True)
+    staff: list[dict] = []
     try:
         staff_year = int(selected_year)
         staff = _load_staff(staff_year, force_refresh=force_refresh)
@@ -435,4 +487,8 @@ def render(*, force_refresh: bool = False) -> None:
         messages_key="tree_messages",
         error_key="tree_chat_error",
         pre_prompt=PRE_PROMPT,
+        extra_rows={"staff": staff},
+        reference_note="아래 members(부서)와 staff(운영단)만 참고해서 답하라.",
+        protect_labels=[_staff_mention(row) for row in staff],
+        placeholder="(ChatGPT) 부서·운영단 정보에 대해 질문하세요.",
     )

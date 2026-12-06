@@ -191,7 +191,12 @@ def _member_label(member: dict) -> str:
     return f"{name}{mark}({group_div})"
 
 
-def _format_member_mentions(text: str, members: list[dict]) -> str:
+def _format_member_mentions(
+    text: str,
+    members: list[dict],
+    *,
+    protect: list[str] | None = None,
+) -> str:
     """답변 속 학생 이름을 이름+구분+(조직 div)로 바꾼다."""
     if not text:
         return text
@@ -214,7 +219,8 @@ def _format_member_mentions(text: str, members: list[dict]) -> str:
         return not any(occupied[start:end])
 
     labels = {_member_label(member) for group in grouped.values() for member in group}
-    for label in sorted(labels, key=len, reverse=True):
+    protected = [item for item in (protect or []) if item]
+    for label in sorted([*labels, *protected], key=len, reverse=True):
         start = 0
         while True:
             found = text.find(label, start)
@@ -299,15 +305,28 @@ def _api_messages(
     history: list[dict[str, str]],
     *,
     pre_prompt: str | None = None,
+    extra_rows: dict[str, list[dict]] | None = None,
+    reference_note: str | None = None,
 ) -> list[dict[str, str]]:
-    """화면에 보이는 대화와 달리, 모델에는 매 질문마다 members를 붙인다."""
+    """화면에 보이는 대화와 달리, 모델에는 매 질문마다 참고 데이터를 붙인다."""
     members = _members_json(rows)
+    extra_json = {
+        key: _members_json(value)
+        for key, value in (extra_rows or {}).items()
+    }
     template = PRE_PROMPT if pre_prompt is None else pre_prompt
-    messages = [{"role": "system", "content": template.format(members=members)}]
+    messages = [{"role": "system", "content": template.format(members=members, **extra_json)}]
+    note = reference_note or "아래 members만 참고해서 답하라."
+    if extra_json:
+        attached = "\n\n".join(
+            [f"members\n{members}", *[f"{key}\n{payload}" for key, payload in extra_json.items()]]
+        )
+    else:
+        attached = members
     for message in history:
         content = message["content"]
         if message["role"] == "user":
-            content = f"{content}\n\n아래 members만 참고해서 답하라.\n{members}"
+            content = f"{content}\n\n{note}\n{attached}"
         messages.append({"role": message["role"], "content": content})
     return messages
 
@@ -318,13 +337,21 @@ def _ask_openai(
     history: list[dict[str, str]],
     *,
     pre_prompt: str | None = None,
+    extra_rows: dict[str, list[dict]] | None = None,
+    reference_note: str | None = None,
 ) -> str:
     client = OpenAI(api_key=api_key)
     response = client.chat.completions.create(
         model="gpt-6.1-terra",
         reasoning_effort="none",
         temperature=0.2,
-        messages=_api_messages(rows, history, pre_prompt=pre_prompt),
+        messages=_api_messages(
+            rows,
+            history,
+            pre_prompt=pre_prompt,
+            extra_rows=extra_rows,
+            reference_note=reference_note,
+        ),
     )
     return (response.choices[0].message.content or "").strip()
 
@@ -335,6 +362,10 @@ def _render_chat(
     messages_key: str = "member_messages",
     error_key: str = "member_chat_error",
     pre_prompt: str | None = None,
+    extra_rows: dict[str, list[dict]] | None = None,
+    reference_note: str | None = None,
+    protect_labels: list[str] | None = None,
+    placeholder: str | None = None,
 ) -> None:
     try:
         api_key = _secret("openai_api_key")
@@ -352,14 +383,17 @@ def _render_chat(
     for message in st.session_state[messages_key]:
         content = message["content"]
         if message["role"] == "assistant":
-            content = _format_member_mentions(content, members)
+            content = _format_member_mentions(content, members, protect=protect_labels)
             with st.chat_message("assistant"):
                 st.markdown('<span class="member-answer"></span>', unsafe_allow_html=True)
                 st.markdown(content)
         else:
             with st.chat_message("user"):
                 st.markdown(content)
-    prompt = st.chat_input("(ChatGPT) 인원 정보에 대해 질문하세요.", key=f"{messages_key}_input")
+    prompt = st.chat_input(
+        placeholder or "(ChatGPT) 인원 정보에 대해 질문하세요.",
+        key=f"{messages_key}_input",
+    )
 
     if not prompt:
         return
@@ -388,11 +422,13 @@ def _render_chat(
                         members,
                         st.session_state[messages_key],
                         pre_prompt=pre_prompt,
+                        extra_rows=extra_rows,
+                        reference_note=reference_note,
                     )
                 except Exception as exc:  # noqa: BLE001
                     st.session_state[error_key] = f"답변을 받지 못했습니다: {exc}"
                     st.rerun()
-        answer = _format_member_mentions(answer, members)
+        answer = _format_member_mentions(answer, members, protect=protect_labels)
         pending.markdown(answer)
 
     st.session_state[messages_key].append({"role": "assistant", "content": answer})

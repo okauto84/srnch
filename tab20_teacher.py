@@ -10,7 +10,8 @@ from supabase import create_client
 
 _LEGACY_GROUP_RE = re.compile(r"^(\d+)-(\d+)-(\d+)$")
 YEAR_OPTIONS = (2026, 2027)
-TEACHER_TYPE_OPTIONS = ("담임", "기섬부", "행정팀", "찬양팀", "새친구팀", "사랑팀")
+TEACHER_TYPE_OPTIONS = ("담임", "기섬부", "행정팀", "찬양팀", "새친구팀", "사랑팀", "예배지원팀", "공과팀")
+GRID_TYPE_OPTIONS = ("전체", *TEACHER_TYPE_OPTIONS)
 GRID_COLUMNS = (
     ("year", "연도"),
     ("part", "부"),
@@ -195,7 +196,7 @@ def _teacher_type(value: object) -> str:
     """유형1은 정해진 항목만 저장한다."""
     text = str(value or "").strip()
     if text not in TEACHER_TYPE_OPTIONS:
-        raise ValueError("유형1은 담임, 기섬부, 행정팀, 찬양팀, 새친구팀, 사랑팀 중에서 선택하세요.")
+        raise ValueError("유형1은 담임, 기섬부, 행정팀, 찬양팀, 새친구팀, 사랑팀, 예배지원팀, 공과팀 중에서 선택하세요.")
     return text
 
 
@@ -642,7 +643,7 @@ def _parse_teacher_key(
         _alert(str(exc))
         return None
     if member_type1 not in TEACHER_TYPE_OPTIONS:
-        _alert("유형1은 담임, 기섬부, 행정팀, 찬양팀, 새친구팀, 사랑팀 중에서 선택하세요.")
+        _alert("유형1은 담임, 기섬부, 행정팀, 찬양팀, 새친구팀, 사랑팀, 예배지원팀, 공과팀 중에서 선택하세요.")
         return None
     try:
         grade = _optional_org_int(grade_text)
@@ -899,11 +900,11 @@ def render() -> None:
         st.markdown('<p class="data-type-label">유형1</p>', unsafe_allow_html=True)
     with type_col:
         st.markdown('<span class="data-type-filter"></span>', unsafe_allow_html=True)
-        if st.session_state.get("teacher_grid_type") not in TEACHER_TYPE_OPTIONS:
+        if st.session_state.get("teacher_grid_type") not in GRID_TYPE_OPTIONS:
             st.session_state["teacher_grid_type"] = TEACHER_TYPE_OPTIONS[0]
         type_filter = st.selectbox(
             "유형1",
-            options=list(TEACHER_TYPE_OPTIONS),
+            options=list(GRID_TYPE_OPTIONS),
             key="teacher_grid_type",
             label_visibility="collapsed",
         )
@@ -915,11 +916,12 @@ def render() -> None:
         rows = None
 
     if rows is not None:
-        rows = [
-            row
-            for row in rows
-            if str(row.get("member_type1") or "").strip() == type_filter
-        ]
+        if type_filter != "전체":
+            rows = [
+                row
+                for row in rows
+                if str(row.get("member_type1") or "").strip() == type_filter
+            ]
 
     if rows is not None and not rows:
         st.info(f"{selected_year}년 {type_filter} 데이터가 없습니다.")
