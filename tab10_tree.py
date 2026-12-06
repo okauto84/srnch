@@ -245,10 +245,16 @@ def render(*, force_refresh: bool = False) -> None:
             display: inline-flex !important;
             align-items: center !important;
             justify-content: center !important;
-            height: 1.55rem !important;
-            min-height: 1.55rem !important;
-            padding: 0 0.5rem !important;
-            border-radius: 6px;
+            height: 1.05rem !important;
+            min-height: 1.05rem !important;
+            max-height: 1.05rem !important;
+            padding: 0 0.32rem !important;
+            border-radius: 4px;
+            line-height: 1 !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] button div,
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] button span {
+            min-height: 0 !important;
             line-height: 1 !important;
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] [data-testid="stMarkdownContainer"],
@@ -259,7 +265,7 @@ def render(*, force_refresh: bool = False) -> None:
             height: auto !important;
             margin: 0 !important;
             padding: 0 !important;
-            font-size: 0.75rem !important;
+            font-size: 0.62rem !important;
             font-weight: 700;
             line-height: 1 !important;
         }
