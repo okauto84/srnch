@@ -182,12 +182,15 @@ def render(*, force_refresh: bool = False) -> None:
             line-height: 1.2;
         }
         .tree-section-label {
+            display: flex;
+            align-items: center;
+            height: 1.55rem;
             margin: 0;
             padding: 0;
             border-bottom: 0;
             font-size: 1rem;
             font-weight: 700;
-            line-height: 1.2;
+            line-height: 1;
         }
         .tree-section-bar {
             height: 2px;
@@ -206,33 +209,60 @@ def render(*, force_refresh: bool = False) -> None:
             margin-bottom: 0;
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) {
-            align-items: center;
+            align-items: center !important;
             flex-wrap: nowrap !important;
             gap: 0.35rem !important;
             margin-bottom: 0;
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"] {
+            display: flex !important;
+            align-items: center !important;
             flex: 0 0 auto !important;
             width: auto !important;
             min-width: 0 !important;
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"]:nth-child(1) {
-            flex-basis: 2.5rem !important;
-            width: 2.5rem !important;
+            flex-basis: 2.6rem !important;
+            width: 2.6rem !important;
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"]:last-child {
             flex: 1 1 auto !important;
         }
-        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] button {
-            min-height: 0;
-            height: 1.4rem;
-            padding: 0 0.4rem;
-            border-radius: 6px;
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stVerticalBlock"] {
+            justify-content: center !important;
+            gap: 0 !important;
         }
-        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] button p {
-            font-size: 0.72rem;
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stElementContainer"] {
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stMarkdownContainer"] {
+            display: flex;
+            align-items: center;
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] button {
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            height: 1.55rem !important;
+            min-height: 1.55rem !important;
+            padding: 0 0.5rem !important;
+            border-radius: 6px;
+            line-height: 1 !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] [data-testid="stMarkdownContainer"],
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] p {
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            height: auto !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            font-size: 0.75rem !important;
             font-weight: 700;
-            line-height: 1.1;
+            line-height: 1 !important;
         }
         </style>
         """,
