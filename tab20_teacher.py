@@ -840,30 +840,72 @@ def render() -> None:
             font-weight: 700;
             line-height: 1.2;
         }
+        .data-type-label {
+            margin: 0 !important;
+            padding: 0;
+            font-size: 0.82rem;
+            font-weight: 500;
+            line-height: 1.2;
+            white-space: nowrap;
+        }
+        [data-testid="stElementContainer"]:has(.data-type-filter) {
+            display: none !important;
+        }
         [data-testid="stHorizontalBlock"]:has(.data-filter-label) {
-            align-items: flex-end !important;
+            align-items: center !important;
             border-bottom: 2px solid rgba(128, 128, 128, 0.55);
             margin: 0.15rem 0 0.45rem;
-            padding-bottom: 0.28rem;
-            gap: 0.75rem;
+            padding-bottom: 0.22rem;
+            gap: 0.45rem;
         }
         [data-testid="stHorizontalBlock"]:has(.data-filter-label) [data-testid="stMarkdownContainer"] {
             margin-bottom: 0;
+        }
+        [data-testid="stColumn"]:has(.data-type-filter) {
+            flex: 0 0 6.4rem !important;
+            width: 6.4rem !important;
+            min-width: 6.4rem !important;
+            max-width: 6.4rem !important;
+        }
+        [data-testid="stColumn"]:has(.data-type-label) {
+            flex: 0 0 auto !important;
+            width: auto !important;
+        }
+        [data-testid="stVerticalBlock"]:has(.data-type-filter) {
+            gap: 0 !important;
+        }
+        [data-testid="stVerticalBlock"]:has(.data-type-filter) [data-testid="stSelectbox"] [data-baseweb="select"] > div {
+            min-height: 1.55rem !important;
+            height: 1.55rem !important;
+            padding-top: 0 !important;
+            padding-bottom: 0 !important;
+            font-size: 0.78rem !important;
+        }
+        [data-testid="stVerticalBlock"]:has(.data-type-filter) [data-testid="stSelectbox"] [data-baseweb="select"] span {
+            font-size: 0.78rem !important;
+            line-height: 1.2 !important;
         }
         </style>
         """,
         unsafe_allow_html=True,
     )
-    title_col, type_col, _ = st.columns([0.7, 1.3, 5], vertical_alignment="bottom")
+    title_col, type_label_col, type_col, _ = st.columns(
+        [0.7, 0.45, 0.7, 5],
+        vertical_alignment="center",
+    )
     with title_col:
         st.markdown('<p class="data-filter-label">데이터</p>', unsafe_allow_html=True)
+    with type_label_col:
+        st.markdown('<p class="data-type-label">유형1</p>', unsafe_allow_html=True)
     with type_col:
+        st.markdown('<span class="data-type-filter"></span>', unsafe_allow_html=True)
         if st.session_state.get("teacher_grid_type") not in TEACHER_TYPE_OPTIONS:
             st.session_state["teacher_grid_type"] = TEACHER_TYPE_OPTIONS[0]
         type_filter = st.selectbox(
             "유형1",
             options=list(TEACHER_TYPE_OPTIONS),
             key="teacher_grid_type",
+            label_visibility="collapsed",
         )
 
     try:
