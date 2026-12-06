@@ -833,13 +833,38 @@ def render() -> None:
         [data-testid="stElementContainer"]:has(.tree-section) [data-testid="stMarkdownContainer"] {
             margin-bottom: 0;
         }
+        .data-filter-label {
+            margin: 0 !important;
+            padding: 0;
+            font-size: 1rem;
+            font-weight: 700;
+            line-height: 1.2;
+        }
+        [data-testid="stHorizontalBlock"]:has(.data-filter-label) {
+            align-items: flex-end !important;
+            border-bottom: 2px solid rgba(128, 128, 128, 0.55);
+            margin: 0.15rem 0 0.45rem;
+            padding-bottom: 0.28rem;
+            gap: 0.75rem;
+        }
+        [data-testid="stHorizontalBlock"]:has(.data-filter-label) [data-testid="stMarkdownContainer"] {
+            margin-bottom: 0;
+        }
         </style>
-        <div class="tree-section">
-            <p class="tree-title">데이터</p>
-        </div>
         """,
         unsafe_allow_html=True,
     )
+    title_col, type_col, _ = st.columns([0.7, 1.3, 5], vertical_alignment="bottom")
+    with title_col:
+        st.markdown('<p class="data-filter-label">데이터</p>', unsafe_allow_html=True)
+    with type_col:
+        if st.session_state.get("teacher_grid_type") not in TEACHER_TYPE_OPTIONS:
+            st.session_state["teacher_grid_type"] = TEACHER_TYPE_OPTIONS[0]
+        type_filter = st.selectbox(
+            "유형1",
+            options=list(TEACHER_TYPE_OPTIONS),
+            key="teacher_grid_type",
+        )
 
     try:
         rows = _fetch_teachers(int(selected_year), version)
@@ -847,8 +872,15 @@ def render() -> None:
         st.error(f"담임 목록을 불러오지 못했습니다: {exc}")
         rows = None
 
+    if rows is not None:
+        rows = [
+            row
+            for row in rows
+            if str(row.get("member_type1") or "").strip() == type_filter
+        ]
+
     if rows is not None and not rows:
-        st.info(f"{selected_year}년 담임 정보가 없습니다.")
+        st.info(f"{selected_year}년 {type_filter} 데이터가 없습니다.")
     elif rows:
         labels = [label for _key, label in GRID_COLUMNS]
         generation = int(st.session_state.get("teacher_grid_generation", 0))
@@ -861,7 +893,7 @@ def render() -> None:
             column_order=labels,
             on_select="rerun",
             selection_mode="single-row",
-            key=f"teacher_grid_{selected_year}_{generation}",
+            key=f"teacher_grid_{selected_year}_{type_filter}_{generation}",
             column_config={
                 label: st.column_config.TextColumn(
                     label,
