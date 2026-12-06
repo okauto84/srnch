@@ -359,7 +359,7 @@ def _render_chat(
         else:
             with st.chat_message("user"):
                 st.markdown(content)
-    prompt = st.chat_input("ChatGPT입니다. 인원 정보에 대해 질문하세요.", key=f"{messages_key}_input")
+    prompt = st.chat_input("(ChatGPT) 인원 정보에 대해 질문하세요.", key=f"{messages_key}_input")
 
     if not prompt:
         return
