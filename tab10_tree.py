@@ -3,8 +3,19 @@
 from __future__ import annotations
 
 import streamlit as st
+from supabase import create_client
 
-from tab11_student import PRE_PROMPT, YEAR_OPTIONS, _load_indexed, _render_chat
+from tab11_student import (
+    PRE_PROMPT,
+    YEAR_OPTIONS,
+    _load_indexed,
+    _render_chat,
+    _secret,
+    _supabase_url,
+)
+from tab20_teacher import TEACHER_TYPE_OPTIONS
+
+_STAFF_TYPE_ORDER = [name for name in TEACHER_TYPE_OPTIONS if name != "담임"]
 
 
 def _as_int(value: object) -> int | None:
@@ -104,6 +115,92 @@ def _render_tree(rows: list[dict], *, opened: bool, generation: int) -> None:
         ):
             for member in loose:
                 st.write(_member_text(member))
+
+
+def _staff_sort_key(kind: str) -> tuple:
+    if kind in _STAFF_TYPE_ORDER:
+        return (0, _STAFF_TYPE_ORDER.index(kind), kind)
+    if kind == "미지정":
+        return (2, 0, kind)
+    return (1, 0, kind)
+
+
+def _staff_text(row: dict) -> str:
+    """운영단 한 줄. 이름 뒤에 연락처가 있으면 붙인다."""
+    name = str(row.get("teacher_name") or "").strip() or "(이름 없음)"
+    phone = str(row.get("phone") or "").strip()
+    if phone:
+        return f"{name} · {phone}"
+    return name
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def _fetch_staff(url: str, key: str, year: int) -> list[dict]:
+    """선택 연도에서 유형1이 담임이 아닌 srnch_teacher 행."""
+    response = (
+        create_client(url, key)
+        .table("srnch_teacher")
+        .select("teacher_name,member_type1,member_type2,phone")
+        .eq("year", year)
+        .limit(2000)
+        .execute()
+    )
+    staff: list[dict] = []
+    for row in response.data or []:
+        kind = str(row.get("member_type1") or "").strip()
+        if kind == "담임":
+            continue
+        staff.append(row)
+    return staff
+
+
+def _load_staff(year: int, *, force_refresh: bool = False) -> list[dict]:
+    if force_refresh:
+        _fetch_staff.clear()
+    return _fetch_staff(
+        _supabase_url(_secret("SUPABASE_PROJECT")),
+        _secret("SUPABASE_KEY"),
+        year,
+    )
+
+
+def _render_staff(rows: list[dict], *, opened: bool, generation: int) -> None:
+    """유형1별로 묶어 부서 목록과 같은 펼침 목록으로 보여 준다."""
+    grouped: dict[str, list[dict]] = {}
+    for row in rows:
+        kind = str(row.get("member_type1") or "").strip() or "미지정"
+        grouped.setdefault(kind, []).append(row)
+
+    for index, kind in enumerate(sorted(grouped, key=_staff_sort_key)):
+        people = sorted(
+            grouped[kind],
+            key=lambda row: (
+                str(row.get("member_type2") or "").strip(),
+                str(row.get("teacher_name") or "").strip(),
+            ),
+        )
+        with st.expander(
+            f"{kind} · {len(people)}명",
+            expanded=opened,
+            key=f"tree_staff_{generation}_{index}",
+        ):
+            subgroups: dict[str, list[dict]] = {}
+            for person in people:
+                type2 = str(person.get("member_type2") or "").strip()
+                subgroups.setdefault(type2, []).append(person)
+            if set(subgroups) == {""}:
+                for person in subgroups[""]:
+                    st.write(_staff_text(person))
+                continue
+            for sub_index, type2 in enumerate(sorted(subgroups, key=lambda value: (value == "", value))):
+                members = subgroups[type2]
+                with st.expander(
+                    f"{type2 or '기타'} · {len(members)}명",
+                    expanded=opened,
+                    key=f"tree_staff_{generation}_{index}_{sub_index}",
+                ):
+                    for person in members:
+                        st.write(_staff_text(person))
 
 
 def render(*, force_refresh: bool = False) -> None:
@@ -311,6 +408,16 @@ def render(*, force_refresh: bool = False) -> None:
     else:
         _render_tree(rows, opened=opened, generation=generation)
     st.markdown('<p class="tree-section tree-section-next">운영단</p>', unsafe_allow_html=True)
+    try:
+        staff = _load_staff(int(selected_year), force_refresh=force_refresh)
+    except Exception as exc:  # noqa: BLE001
+        st.error(f"운영단 목록을 불러오지 못했습니다: {exc}")
+    else:
+        st.caption(f"총 {len(staff)}건")
+        if not staff:
+            st.info(f"{selected_year}년 담임이 아닌 운영단 정보가 없습니다.")
+        else:
+            _render_staff(staff, opened=opened, generation=generation)
     _render_chat(
         rows,
         messages_key="tree_messages",
