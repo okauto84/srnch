@@ -630,7 +630,7 @@ def render() -> None:
     year_col, copy_col, _ = st.columns([1, 1.2, 3.8], vertical_alignment="bottom")
     with year_col:
         selected_year = st.selectbox(
-            "연도",
+            "기준 연도",
             options=year_options,
             key="teacher_list_year",
         )

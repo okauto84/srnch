@@ -182,8 +182,7 @@ def render(*, force_refresh: bool = False) -> None:
             line-height: 1.2;
         }
         .tree-section-label {
-            display: flex !important;
-            align-items: center !important;
+            display: block !important;
             height: auto;
             min-height: 0;
             margin: 0 !important;
@@ -191,7 +190,7 @@ def render(*, force_refresh: bool = False) -> None:
             border-bottom: 0;
             font-size: 1rem;
             font-weight: 700;
-            line-height: 1 !important;
+            line-height: 1.2 !important;
         }
         .tree-section-next {
             margin-top: 0.85rem;
@@ -211,7 +210,7 @@ def render(*, force_refresh: bool = False) -> None:
             flex-wrap: nowrap !important;
             gap: 0.35rem !important;
             margin: 0 0 0.2rem !important;
-            padding-bottom: 0;
+            padding-bottom: 0.22rem;
             border-bottom: 2px solid rgba(128, 128, 128, 0.55);
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"] {
@@ -287,7 +286,7 @@ def render(*, force_refresh: bool = False) -> None:
         st.session_state["tree_list_year"] = YEAR_OPTIONS[0]
     year_col, _ = st.columns([1, 5])
     with year_col:
-        selected_year = st.selectbox("연도", options=list(YEAR_OPTIONS), key="tree_list_year")
+        selected_year = st.selectbox("기준 연도", options=list(YEAR_OPTIONS), key="tree_list_year")
 
     try:
         rows = _load_indexed(int(selected_year), force_refresh=force_refresh)

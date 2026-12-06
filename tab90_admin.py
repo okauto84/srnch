@@ -555,7 +555,7 @@ def render() -> None:
         st.session_state["admin_sync_year"] = YEAR_OPTIONS[0]
     year_col, _ = st.columns([1, 5])
     with year_col:
-        selected_year = st.selectbox("연도", options=list(YEAR_OPTIONS), key="admin_sync_year")
+        selected_year = st.selectbox("기준 연도", options=list(YEAR_OPTIONS), key="admin_sync_year")
 
     sync_col, batch_col, _ = st.columns([1.3, 1.5, 3.2])
     with sync_col:

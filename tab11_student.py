@@ -359,7 +359,7 @@ def _render_chat(
         else:
             with st.chat_message("user"):
                 st.markdown(content)
-    prompt = st.chat_input("회원 데이터에 대해 질문하세요", key=f"{messages_key}_input")
+    prompt = st.chat_input("ChatGPT입니다. 인원 정보에 대해 질문하세요.", key=f"{messages_key}_input")
 
     if not prompt:
         return
@@ -1243,7 +1243,7 @@ def render(*, force_refresh: bool = False) -> None:
         st.session_state["member_list_year"] = YEAR_OPTIONS[0]
     year_col, _ = st.columns([1, 5])
     with year_col:
-        selected_year = st.selectbox("연도", options=list(YEAR_OPTIONS), key="member_list_year")
+        selected_year = st.selectbox("기준 연도", options=list(YEAR_OPTIONS), key="member_list_year")
 
     try:
         indexed = _load_indexed(int(selected_year), force_refresh=force_refresh)
