@@ -1066,7 +1066,7 @@ def _render_org_board(year: int, rows: list[dict]) -> None:
         st.markdown('<p class="org-section-label">조직 구분</p>', unsafe_allow_html=True)
     with edit_col:
         if st.button(
-            "수정 종료" if editing else "수정",
+            "수정가능한 상태" if editing else "수정불가한 상태",
             key="org_edit_toggle",
             type="primary" if editing else "secondary",
         ):
@@ -1267,6 +1267,7 @@ def render(*, force_refresh: bool = False) -> None:
             font-size: 0.62rem !important;
             font-weight: 700;
             line-height: 1 !important;
+            white-space: nowrap;
         }
         [data-testid="stCaptionContainer"] {
             margin-top: 0 !important;
