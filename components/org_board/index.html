@@ -276,6 +276,10 @@
     }
     .save:hover { background: #1d4ed8; }
     .reset:disabled, .save:disabled { opacity: 0.55; cursor: progress; }
+    body.readonly .cell,
+    body.readonly .chip { cursor: default; }
+    body.readonly .chip:hover { background: transparent; }
+    body.readonly .edit-only { display: none !important; }
     #delpop {
       position: fixed;
       z-index: 40;
@@ -341,12 +345,12 @@
     </div>
     <div class="footer">
       <p class="legend">붉은 칸: 담임이 없는 반 · 점선 칸: 학생이 없는 담임</p>
-      <p class="hint">반을 선택한 뒤 이름을 끌어 다른 반으로 옮기거나, 이름을 두 번 눌러 삭제합니다. 저장 전까지는 화면에만 반영됩니다.</p>
-      <div class="actions">
+      <p class="hint edit-only">반을 선택한 뒤 이름을 끌어 다른 반으로 옮기거나, 이름을 두 번 눌러 삭제합니다. 저장 전까지는 화면에만 반영됩니다.</p>
+      <div class="actions edit-only">
         <button class="reset" id="reset" type="button">초기화</button>
         <button class="save" id="save" type="button">저장</button>
       </div>
-      <p class="status" id="status"></p>
+      <p class="status edit-only" id="status"></p>
     </div>
   </div>
   <button id="delpop" type="button" hidden>삭제</button>
@@ -389,6 +393,8 @@
     let scrollRaf = 0;
     let saveTimer = 0;
     let frameHeight = 0;
+    let editable = false;
+    document.body.classList.add("readonly");
 
     function post(type, data) {
       window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data), "*");
@@ -647,7 +653,7 @@
             names.className = "names";
             cell.appendChild(names);
             cell.addEventListener("pointerdown", function (event) {
-              if (event.target.closest(".chip")) return;
+              if (!editable || event.target.closest(".chip")) return;
               selectCell(cell);
               hidePop();
             });
@@ -669,7 +675,7 @@
     }
 
     function onChipPointerDown(event) {
-      if (event.button !== 0) return;
+      if (!editable || event.button !== 0) return;
       const chip = event.currentTarget;
       const cell = chip.closest(".cell");
       hidePop();
@@ -699,6 +705,7 @@
     function onChipDblClick(event) {
       event.preventDefault();
       event.stopPropagation();
+      if (!editable) return;
       const chip = event.currentTarget;
       selectCell(chip.closest(".cell"));
       showPop(event.clientX, event.clientY, chip.dataset.id);
@@ -803,6 +810,7 @@
     }
 
     function onReset() {
+      if (!editable) return;
       hidePop();
       hideSaveLayer();
       cleanupDrag();
@@ -819,7 +827,35 @@
       });
     }
 
+    function restoreOriginal() {
+      state.forEach(function (item, id) {
+        const parts = String(original.get(id) || "").split("-");
+        item.dept = Number(parts[0]);
+        item.grade = Number(parts[1]);
+        item.klass = Number(parts[2]);
+        item.deleted = false;
+      });
+      renderChips();
+      updateStatus();
+    }
+
+    function setEditable(flag) {
+      if (flag === editable) return;
+      editable = flag;
+      document.body.classList.toggle("readonly", !editable);
+      if (!editable) {
+        hidePop();
+        hideSaveLayer();
+        cleanupDrag();
+        selectCell(null);
+        restoreOriginal();
+      }
+      frameHeight = 0;
+      requestAnimationFrame(fit);
+    }
+
     function onSave() {
+      if (!editable) return;
       const diff = changeSets();
       if (!diff.moves.length && !diff.deletes.length) {
         statusEl.textContent = "변경된 내용이 없습니다.";
@@ -831,6 +867,7 @@
 
     function commitSave() {
       hideSaveLayer();
+      if (!editable) return;
       const diff = changeSets();
       if (!diff.moves.length && !diff.deletes.length) {
         statusEl.textContent = "변경된 내용이 없습니다.";
@@ -865,6 +902,7 @@
         builtSig = sig;
         mount(spec);
       }
+      setEditable(!!spec.editable);
       const errorNonce = String(spec.error_nonce || "");
       if (errorNonce && errorNonce !== seenError) {
         seenError = errorNonce;
@@ -891,6 +929,7 @@
     });
     delpop.addEventListener("click", function (event) {
       event.stopPropagation();
+      if (!editable) return;
       const item = state.get(delpop.dataset.id || "");
       if (item) item.deleted = true;
       hidePop();

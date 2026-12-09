@@ -1060,7 +1060,18 @@ def _org_saved_text(moved: int, deleted: int) -> str:
 
 def _render_org_board(year: int, rows: list[dict]) -> None:
     """인원 현황 위 조직 구분. 이동·삭제는 화면 메모리에 두고 저장 때 DB에 반영한다."""
-    st.markdown('<p class="tree-section">조직 구분</p>', unsafe_allow_html=True)
+    editing = bool(st.session_state.get("org_edit_mode", False))
+    title_col, edit_col, _ = st.columns([1, 1, 8], vertical_alignment="center")
+    with title_col:
+        st.markdown('<p class="org-section-label">조직 구분</p>', unsafe_allow_html=True)
+    with edit_col:
+        if st.button(
+            "수정 종료" if editing else "수정",
+            key="org_edit_toggle",
+            type="primary" if editing else "secondary",
+        ):
+            editing = not editing
+            st.session_state["org_edit_mode"] = editing
     saved = st.session_state.pop("org_saved_msg", "")
     error = st.session_state.pop("org_error_msg", "")
     if saved:
@@ -1082,6 +1093,7 @@ def _render_org_board(year: int, rows: list[dict]) -> None:
     reset_token = int(st.session_state.get("org_reset_token", 0))
     spec["sig"] = f"{signature}:{reset_token}"
     spec["error_nonce"] = str(st.session_state.get("org_error_nonce") or "")
+    spec["editable"] = editing
     event = _ORG_BOARD(
         spec=spec,
         key=f"org_board_{year}_{signature}_{reset_token}",
@@ -1094,6 +1106,8 @@ def _render_org_board(year: int, rows: list[dict]) -> None:
     if not nonce or event_year != int(year):
         return
     if nonce == st.session_state.get("org_applied_nonce"):
+        return
+    if not editing:
         return
     if event.get("action") == "reset":
         st.session_state["org_applied_nonce"] = nonce
@@ -1116,6 +1130,7 @@ def _render_org_board(year: int, rows: list[dict]) -> None:
     st.session_state["org_applied_nonce"] = nonce
     st.session_state["org_error_nonce"] = ""
     st.session_state["org_saved_msg"] = _org_saved_text(moved, deleted)
+    st.session_state["org_edit_mode"] = False
     clear_members_cache()
     st.rerun()
 
@@ -1208,6 +1223,50 @@ def render(*, force_refresh: bool = False) -> None:
         }
         [data-testid="stElementContainer"]:has(.tree-section) [data-testid="stMarkdownContainer"] {
             margin-bottom: 0;
+        }
+        .org-section-label {
+            margin: 0 !important;
+            padding: 0 !important;
+            font-size: 1rem;
+            font-weight: 700;
+            line-height: 1.2 !important;
+            white-space: nowrap;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-section-label) {
+            align-items: center !important;
+            flex-wrap: nowrap !important;
+            gap: 0.35rem !important;
+            margin: 0.85rem 0 0.2rem !important;
+            padding-top: 0.22rem;
+            border-top: 2px solid rgba(128, 128, 128, 0.55);
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-section-label) > [data-testid="stColumn"] {
+            flex: 0 0 auto !important;
+            width: auto !important;
+            min-width: 0 !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-section-label) > [data-testid="stColumn"]:last-child {
+            flex: 1 1 auto !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-section-label) [data-testid="stVerticalBlock"] {
+            gap: 0 !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-section-label) [data-testid="stElementContainer"],
+        [data-testid="stHorizontalBlock"]:has(.org-section-label) [data-testid="stMarkdownContainer"] {
+            margin: 0 !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-section-label) [data-testid="stButton"] button {
+            height: 1.05rem !important;
+            min-height: 1.05rem !important;
+            padding: 0 0.32rem !important;
+            border-radius: 4px;
+            line-height: 1 !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-section-label) [data-testid="stButton"] p {
+            margin: 0 !important;
+            font-size: 0.62rem !important;
+            font-weight: 700;
+            line-height: 1 !important;
         }
         [data-testid="stCaptionContainer"] {
             margin-top: 0 !important;
