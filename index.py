@@ -77,8 +77,7 @@ if tab_tree.open:
 
 if tab_student.open:
     with tab_student:
-        if _admin_password_ok("student"):
-            tab11_student.render(force_refresh=True)
+        tab11_student.render(force_refresh=True)
 
 if tab_teacher.open:
     with tab_teacher:
