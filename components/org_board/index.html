@@ -203,7 +203,15 @@
       position: relative;
       top: -0.45em;
     }
-    .chip.dup { color: #1565c0; }
+    .chip.male,
+    .ghost.male { color: #1565c0; }
+    .chip.female,
+    .ghost.female { color: #e23d84; }
+    .chip.dup,
+    .ghost.dup {
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
     .chip:hover { background: rgba(255, 255, 255, 0.72); }
     .chip.dragging { opacity: 0.28; }
     body.is-dragging, body.is-dragging .chip { cursor: grabbing; }
@@ -223,7 +231,6 @@
       font-weight: 700;
       white-space: nowrap;
     }
-    .ghost.dup { color: #1565c0; }
     .footer {
       display: flex;
       flex-direction: column;
@@ -463,10 +470,16 @@
       }
     }
 
+    function toneClass(item) {
+      if (item.gender === "남") return "male";
+      if (item.gender === "여") return "female";
+      return "";
+    }
+
     function makeChip(item) {
       const chip = document.createElement("button");
       chip.type = "button";
-      chip.className = item.dup ? "chip dup" : "chip";
+      chip.className = ["chip", item.dup ? "dup" : "", toneClass(item)].filter(Boolean).join(" ");
       fillName(chip, item);
       chip.dataset.id = String(item.id);
       chip.dataset.key = "member-" + item.id;
@@ -693,7 +706,11 @@
 
     function beginDrag(chip, event) {
       const ghost = document.createElement("div");
-      ghost.className = chip.classList.contains("dup") ? "ghost dup" : "ghost";
+      ghost.className = ["ghost"]
+        .concat(chip.classList.contains("dup") ? ["dup"] : [])
+        .concat(chip.classList.contains("male") ? ["male"] : [])
+        .concat(chip.classList.contains("female") ? ["female"] : [])
+        .join(" ");
       Array.from(chip.childNodes).forEach(function (node) {
         ghost.appendChild(node.cloneNode(true));
       });
