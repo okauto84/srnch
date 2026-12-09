@@ -67,13 +67,16 @@ def _as_int(value: object) -> int | None:
 
 
 def _member_text(row: dict) -> str:
-    """이름구분과 성별을 한 줄로 만든다."""
+    """이름구분, 성별, 연락처를 한 줄로 만든다."""
     name = str(row.get("name") or "").strip()
     mark = str(row.get("name_distinct") or "").strip()
     gender = str(row.get("gender") or "").strip()
+    phone = str(row.get("mobile") or row.get("phone") or "").strip()
     label = f"{name}{mark}" or "(이름 없음)"
     if gender:
-        return f"{label} · {gender}"
+        label = f"{label} ({gender})"
+    if phone:
+        return f"{label} · {phone}"
     return label
 
 
@@ -98,7 +101,7 @@ def _class_label(rows: list[dict], klass: int) -> str:
         teacher = str(row.get("teacher_name") or "").strip()
         if teacher:
             break
-    head = f"{klass:02d}반 · {len(rows)}명"
+    head = f"{klass:02d}반 · ({len(rows)}명)"
     if teacher:
         return f"{head} · {teacher}"
     return head
@@ -143,7 +146,7 @@ def _render_tree(rows: list[dict], *, opened: bool, generation: int) -> None:
         grades = tree[part]
         part_count = sum(len(members) for classes in grades.values() for members in classes.values())
         with st.expander(
-            f"유년{part}부 · {part_count}명",
+            f"유년{part}부 · ({part_count}명)",
             expanded=opened,
             key=f"tree_part_{generation}_{part}",
         ):
@@ -151,7 +154,7 @@ def _render_tree(rows: list[dict], *, opened: bool, generation: int) -> None:
                 classes = grades[grade]
                 grade_count = sum(len(members) for members in classes.values())
                 with st.expander(
-                    f"{grade}학년 · {grade_count}명",
+                    f"{grade}학년 · ({grade_count}명)",
                     expanded=opened,
                     key=f"tree_grade_{generation}_{part}_{grade}",
                 ):
@@ -166,7 +169,7 @@ def _render_tree(rows: list[dict], *, opened: bool, generation: int) -> None:
                                 st.write(_member_text(member))
     if loose:
         with st.expander(
-            f"미배정 · {len(loose)}명",
+            f"미배정 · ({len(loose)}명)",
             expanded=opened,
             key=f"tree_loose_{generation}",
         ):
