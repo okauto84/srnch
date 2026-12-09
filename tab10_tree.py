@@ -346,10 +346,47 @@ def _org_node(label: str, sub: str = "", *, css: str = "", children: list[str] |
 
 
 def _org_leaf(label: str, names: list[str]) -> str:
-    """맨 아래 칸. 세로쓰기로 제목과 이름을 줄마다 둔다."""
+    """맨 아래 칸. 제목과 이름을 가로 글자로 줄마다 둔다."""
     lines = [f'<span class="org-label">{html.escape(label)}</span>']
     lines.extend(f'<span class="org-sub">{html.escape(name)}</span>' for name in names)
-    return f'<li><div class="org-box org-leaf">{"".join(lines)}</div></li>'
+    return f'<li><div class="org-box">{"".join(lines)}</div></li>'
+
+
+def _org_student_html(row: dict) -> str:
+    name = str(row.get("name") or "").strip()
+    mark = str(row.get("name_distinct") or "").strip()
+    gender = str(row.get("gender") or "").strip()
+    tone = {"남": " org-male", "여": " org-female"}.get(gender, "")
+    return f'<span class="org-student{tone}">{html.escape(f"{name}{mark}" or "(이름 없음)")}</span>'
+
+
+def _org_class_html(klass: int, members: list[dict], *, show_names: bool) -> str:
+    """반 칸. 반 이름 아래 담임(인원)을 쓰고, 옵션에 따라 아래 사각형에 학생 이름을 둔다."""
+    teachers = ", ".join(_class_teacher_names(members))
+    count = f"{teachers}({len(members)}명)" if teachers else f"{len(members)}명"
+    box = (
+        f'<div class="org-box"><span class="org-label">{klass}반</span>'
+        f'<span class="org-sub">{html.escape(count)}</span></div>'
+    )
+    if show_names:
+        names = "".join(_org_student_html(member) for member in members)
+        box += f'<div class="org-names">{names}</div>'
+    return f'<div class="org-class">{box}</div>'
+
+
+def _org_grade_node(grade: int, classes: dict[int, list[dict]], *, show_names: bool) -> str:
+    """학년 칸 아래 반을 한 줄에 최대 3개씩 놓는다."""
+    count = sum(len(members) for members in classes.values())
+    cells = "".join(
+        _org_class_html(klass, classes[klass], show_names=show_names) for klass in sorted(classes)
+    )
+    columns = min(len(classes), 3)
+    box = (
+        f'<div class="org-box"><span class="org-label">{grade}학년</span>'
+        f'<span class="org-sub">{count}명</span></div>'
+    )
+    grid = f'<div class="org-class-grid" style="grid-template-columns: repeat({columns}, auto);">{cells}</div>'
+    return f'<li>{box}<div class="org-class-wrap">{grid}</div></li>'
 
 
 def _class_teacher_names(rows: list[dict]) -> list[str]:
@@ -367,21 +404,15 @@ def _class_teacher_names(rows: list[dict]) -> list[str]:
     return sorted(names)
 
 
-def _org_dept_nodes(rows: list[dict]) -> list[str]:
+def _org_dept_nodes(rows: list[dict], *, show_names: bool) -> list[str]:
     tree, loose = _group_rows(rows)
     nodes: list[str] = []
     for part in sorted(tree):
         grades = tree[part]
         part_count = sum(len(members) for classes in grades.values() for members in classes.values())
-        grade_nodes: list[str] = []
-        for grade in sorted(grades):
-            classes = grades[grade]
-            grade_count = sum(len(members) for members in classes.values())
-            class_nodes = [
-                _org_leaf(f"{klass}반", [f"{len(classes[klass])}명", *_class_teacher_names(classes[klass])])
-                for klass in sorted(classes)
-            ]
-            grade_nodes.append(_org_node(f"{grade}학년", f"{grade_count}명", children=class_nodes))
+        grade_nodes = [
+            _org_grade_node(grade, grades[grade], show_names=show_names) for grade in sorted(grades)
+        ]
         nodes.append(_org_node(f"유년{part}부", f"{part_count}명", children=grade_nodes))
     if loose:
         nodes.append(_org_leaf("미배정", [f"{len(loose)}명"]))
@@ -413,7 +444,6 @@ def _org_staff_nodes(staff: list[dict]) -> list[str]:
 
 _ORG_CHART_CSS = """
 <style>
-[data-testid="stMarkdownContainer"] p.tree-org-title { margin-top: 0.85rem; }
 .org-chart {
     overflow-x: auto;
     padding: 0.5rem 0 0.75rem;
@@ -483,17 +513,57 @@ _ORG_CHART_CSS = """
 .org-box.org-root { min-width: 7rem; font-size: 0.95rem; }
 .org-box .org-label { font-weight: 700; }
 .org-box .org-sub { font-size: 0.72rem; opacity: 0.9; }
-.org-box.org-leaf {
-    min-width: 0;
-    min-height: 5.5rem;
-    padding: 0.5rem 0.25rem;
-    writing-mode: vertical-rl;
-    text-orientation: upright;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0;
-    letter-spacing: 1px;
+.org-class-wrap {
+    position: relative;
+    padding-top: 18px;
 }
+.org-class-wrap::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    height: 18px;
+    border-left: 2px solid #4a7fd4;
+}
+.org-class-grid {
+    display: grid;
+    gap: 10px 8px;
+    align-items: start;
+    padding: 8px;
+    border: 2px solid #4a7fd4;
+    border-radius: 6px;
+}
+.org-class {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+.org-class .org-box { min-width: 5.5rem; }
+.org-names {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 5.5rem;
+    margin-top: 10px;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid #4a7fd4;
+    background: #fff;
+    color: #243044;
+    font-size: 0.75rem;
+    line-height: 1.35;
+}
+.org-names::before {
+    content: "";
+    position: absolute;
+    top: -11px;
+    left: 50%;
+    height: 10px;
+    border-left: 2px solid #4a7fd4;
+}
+.org-student { white-space: nowrap; }
+.org-student.org-male { color: #1565c0; }
+.org-student.org-female { color: #e23d84; }
 </style>
 """
 
@@ -501,8 +571,20 @@ _ORG_CHART_CSS = """
 def _render_org_chart(rows: list[dict], staff: list[dict]) -> None:
     """전도사님 아래 부서(부·학년·반)와 운영단(유형1·유형2)을 도형과 선으로 그린다."""
     st.markdown(_ORG_CHART_CSS, unsafe_allow_html=True)
-    st.markdown('<p class="tree-section tree-org-title">조직도</p>', unsafe_allow_html=True)
-    dept = _org_node("부서", f"{len(rows)}명", children=_org_dept_nodes(rows) or None)
+    title_col, option_col = st.columns([1, 6], vertical_alignment="center")
+    with title_col:
+        st.markdown('<p class="tree-section-label tree-section-next">조직도</p>', unsafe_allow_html=True)
+    with option_col:
+        names_option = st.radio(
+            "학생 이름",
+            options=["학생 이름 보이기", "학생 이름 안보이기"],
+            key="tree_org_names",
+            horizontal=True,
+            label_visibility="collapsed",
+        )
+    show_names = names_option == "학생 이름 보이기"
+    dept_nodes = _org_dept_nodes(rows, show_names=show_names)
+    dept = _org_node("부서", f"{len(rows)}명", children=dept_nodes or None)
     staff_node = _org_node("운영단", f"{len(staff)}명", children=_org_staff_nodes(staff) or None)
     root = _org_node("전도사님", css="org-root", children=[dept, staff_node])
     st.markdown(f'<div class="org-chart"><ul>{root}</ul></div>', unsafe_allow_html=True)
