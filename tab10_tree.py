@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import html
+
 import streamlit as st
 from supabase import create_client
 
@@ -78,6 +80,18 @@ def _member_text(row: dict) -> str:
     if phone:
         return f"{label} · {phone}"
     return label
+
+
+def _member_html(row: dict) -> str:
+    """부서 학생 한 줄. 남학생은 파란색, 여학생은 핑크색이다."""
+    text = html.escape(_member_text(row))
+    gender = str(row.get("gender") or "").strip()
+    tone = ""
+    if gender == "남":
+        tone = " tree-member-male"
+    elif gender == "여":
+        tone = " tree-member-female"
+    return f'<p class="tree-member{tone}">{text}</p>'
 
 
 def _group_rows(rows: list[dict]) -> tuple[dict, list[dict]]:
@@ -195,7 +209,7 @@ def _render_tree(rows: list[dict], *, opened: bool, generation: int) -> None:
                             key=f"tree_class_{generation}_{part}_{grade}_{klass}",
                         ):
                             for member in members:
-                                st.write(_member_text(member))
+                                st.markdown(_member_html(member), unsafe_allow_html=True)
     if loose:
         with st.expander(
             f"미배정 · ({len(loose)}명)",
@@ -203,7 +217,7 @@ def _render_tree(rows: list[dict], *, opened: bool, generation: int) -> None:
             key=f"tree_loose_{generation}",
         ):
             for member in loose:
-                st.write(_member_text(member))
+                st.markdown(_member_html(member), unsafe_allow_html=True)
 
 
 def _same_year(value: object, year: int) -> bool:
@@ -390,6 +404,11 @@ def render(*, force_refresh: bool = False) -> None:
             font-weight: 700;
             line-height: 1.2;
         }
+        p.tree-member {
+            margin: 0 0 0.35rem;
+        }
+        p.tree-member-male { color: #1565c0 !important; }
+        p.tree-member-female { color: #e23d84 !important; }
         .tree-section-label {
             display: block !important;
             height: auto;
