@@ -16,6 +16,7 @@ from supabase import create_client
 VISIBLE_ROWS = 7
 GRID_ROW_HEIGHT = 35
 YEAR_OPTIONS = (2026, 2027)
+DEFAULT_YEAR = 2027
 
 # 화면 컬럼 순서. 키는 DB 컬럼, 값은 표시명.
 VISIBLE_COLUMNS: tuple[tuple[str, str], ...] = (
@@ -1332,10 +1333,17 @@ def render(*, force_refresh: bool = False) -> None:
     )
 
     if st.session_state.get("member_list_year") not in YEAR_OPTIONS:
-        st.session_state["member_list_year"] = YEAR_OPTIONS[0]
+        st.session_state["member_list_year"] = DEFAULT_YEAR
     year_col, _ = st.columns([1, 5])
     with year_col:
-        selected_year = st.selectbox("기준 연도", options=list(YEAR_OPTIONS), key="member_list_year")
+        selected_year = st.selectbox(
+            "기준 연도",
+            options=list(YEAR_OPTIONS),
+            index=YEAR_OPTIONS.index(DEFAULT_YEAR),
+            key="member_list_year",
+            accept_new_options=False,
+            filter_mode=None,
+        )
 
     try:
         indexed = _load_indexed(int(selected_year), force_refresh=force_refresh)

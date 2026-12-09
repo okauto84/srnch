@@ -8,6 +8,7 @@ import streamlit as st
 from supabase import create_client
 
 from tab11_student import (
+    DEFAULT_YEAR,
     YEAR_OPTIONS,
     _load_indexed,
     _render_chat,
@@ -511,10 +512,17 @@ def render(*, force_refresh: bool = False) -> None:
         unsafe_allow_html=True,
     )
     if st.session_state.get("tree_list_year") not in YEAR_OPTIONS:
-        st.session_state["tree_list_year"] = YEAR_OPTIONS[0]
+        st.session_state["tree_list_year"] = DEFAULT_YEAR
     year_col, _ = st.columns([1, 5])
     with year_col:
-        selected_year = st.selectbox("기준 연도", options=list(YEAR_OPTIONS), key="tree_list_year")
+        selected_year = st.selectbox(
+            "기준 연도",
+            options=list(YEAR_OPTIONS),
+            index=YEAR_OPTIONS.index(DEFAULT_YEAR),
+            key="tree_list_year",
+            accept_new_options=False,
+            filter_mode=None,
+        )
 
     try:
         rows = _load_indexed(int(selected_year), force_refresh=force_refresh)

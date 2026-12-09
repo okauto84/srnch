@@ -10,6 +10,7 @@ from supabase import create_client
 
 _LEGACY_GROUP_RE = re.compile(r"^(\d+)-(\d+)-(\d+)$")
 YEAR_OPTIONS = (2026, 2027)
+DEFAULT_YEAR = 2027
 TEACHER_TYPE_OPTIONS = ("담임", "기섬부", "행정팀", "찬양팀", "새친구팀", "사랑팀", "예배지원팀", "공과팀")
 GRID_TYPE_OPTIONS = ("전체", *TEACHER_TYPE_OPTIONS)
 GRID_COLUMNS = (
@@ -766,14 +767,19 @@ def render() -> None:
     version = int(st.session_state.get("teacher_data_version", 0))
     year_options = _list_year_options()
     if st.session_state.get("teacher_list_year") not in year_options:
-        st.session_state["teacher_list_year"] = year_options[0]
+        st.session_state["teacher_list_year"] = (
+            DEFAULT_YEAR if DEFAULT_YEAR in year_options else year_options[0]
+        )
 
     year_col, copy_col, _ = st.columns([1, 1.2, 3.8], vertical_alignment="bottom")
     with year_col:
         selected_year = st.selectbox(
             "기준 연도",
             options=year_options,
+            index=year_options.index(st.session_state["teacher_list_year"]),
             key="teacher_list_year",
+            accept_new_options=False,
+            filter_mode=None,
         )
     with copy_col:
         copy_clicked = st.button(
@@ -907,6 +913,8 @@ def render() -> None:
             options=list(GRID_TYPE_OPTIONS),
             key="teacher_grid_type",
             label_visibility="collapsed",
+            accept_new_options=False,
+            filter_mode=None,
         )
 
     try:
@@ -981,6 +989,8 @@ def render() -> None:
             "유형1",
             options=list(TEACHER_TYPE_OPTIONS),
             key="teacher_input_type",
+            accept_new_options=False,
+            filter_mode=None,
         )
     with col_type2:
         member_type2 = st.text_input("유형2", key="teacher_input_type2")
