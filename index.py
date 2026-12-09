@@ -66,7 +66,7 @@ st.markdown("### 새꿈이")
 # 메뉴 탭 + 하단 콘텐츠 영역
 # 목록·반배정 탭을 고르면 다시 실행해 DB에서 members를 다시 읽는다.
 tab_tree, tab_student, tab_teacher, tab_admin = st.tabs(
-    ["목록", "반배정", "담임정보", "ADMIN"],
+    ["목록", "반배정", "선생님", "ADMIN"],
     key="main_tabs",
     on_change="rerun",
 )
