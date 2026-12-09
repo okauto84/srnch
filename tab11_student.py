@@ -1058,6 +1058,10 @@ def _org_saved_text(moved: int, deleted: int) -> str:
     return f"조직 구분을 저장했습니다. {detail}."
 
 
+def _toggle_org_edit() -> None:
+    st.session_state["org_edit_mode"] = not st.session_state.get("org_edit_mode", False)
+
+
 def _render_org_board(year: int, rows: list[dict]) -> None:
     """인원 현황 위 조직 구분. 이동·삭제는 화면 메모리에 두고 저장 때 DB에 반영한다."""
     editing = bool(st.session_state.get("org_edit_mode", False))
@@ -1065,13 +1069,12 @@ def _render_org_board(year: int, rows: list[dict]) -> None:
     with title_col:
         st.markdown('<p class="org-section-label">조직 구분</p>', unsafe_allow_html=True)
     with edit_col:
-        if st.button(
+        st.button(
             "수정가능한 상태" if editing else "수정불가한 상태",
             key="org_edit_toggle",
             type="primary" if editing else "secondary",
-        ):
-            editing = not editing
-            st.session_state["org_edit_mode"] = editing
+            on_click=_toggle_org_edit,
+        )
     saved = st.session_state.pop("org_saved_msg", "")
     error = st.session_state.pop("org_error_msg", "")
     if saved:
