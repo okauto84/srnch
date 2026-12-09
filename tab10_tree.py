@@ -432,14 +432,25 @@ def _org_staff_nodes(staff: list[dict]) -> list[str]:
             name = str(person.get("teacher_name") or "").strip() or "(이름 없음)"
             subgroups.setdefault(type2, []).append(name)
         if set(subgroups) == {""}:
-            leaves = [_org_leaf(name, []) for name in sorted(subgroups[""])]
+            leaves = [_org_stack_box(name, []) for name in sorted(subgroups[""])]
         else:
             leaves = [
-                _org_leaf(type2 or "기타", sorted(subgroups[type2]))
+                _org_stack_box(type2 or "기타", sorted(subgroups[type2]))
                 for type2 in sorted(subgroups, key=lambda value: (value == "", value))
             ]
-        nodes.append(_org_node(kind, f"{len(grouped[kind])}명", children=leaves))
+        box = (
+            f'<div class="org-box"><span class="org-label">{html.escape(kind)}</span>'
+            f'<span class="org-sub">{len(grouped[kind])}명</span></div>'
+        )
+        nodes.append(f'<li>{box}<div class="org-stack">{"".join(leaves)}</div></li>')
     return nodes
+
+
+def _org_stack_box(label: str, names: list[str]) -> str:
+    """운영단 팀 아래에 세로로 쌓는 칸."""
+    lines = [f'<span class="org-label">{html.escape(label)}</span>']
+    lines.extend(f'<span class="org-sub">{html.escape(name)}</span>' for name in names)
+    return f'<div class="org-stack-item"><div class="org-box">{"".join(lines)}</div></div>'
 
 
 _ORG_CHART_CSS = """
@@ -561,6 +572,28 @@ _ORG_CHART_CSS = """
     height: 10px;
     border-left: 2px solid #4a7fd4;
 }
+.org-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+.org-stack-item {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    padding-top: 12px;
+}
+.org-stack-item:first-child { padding-top: 18px; }
+.org-stack-item::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    height: 100%;
+    border-left: 2px solid #4a7fd4;
+    z-index: 0;
+}
+.org-stack-item .org-box { position: relative; z-index: 1; }
 .org-student { white-space: nowrap; }
 .org-student.org-male { color: #1565c0; }
 .org-student.org-female { color: #e23d84; }
