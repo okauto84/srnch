@@ -330,6 +330,184 @@ def _render_staff(rows: list[dict], *, year: int, opened: bool, generation: int)
                         st.write(_staff_text(person))
 
 
+def _toggle_org_chart() -> None:
+    st.session_state["tree_org_chart_open"] = not st.session_state.get("tree_org_chart_open", False)
+
+
+def _org_node(label: str, sub: str = "", *, css: str = "", children: list[str] | None = None) -> str:
+    """조직도 한 칸. 자식이 있으면 아래에 선으로 잇는다."""
+    text = f'<span class="org-label">{html.escape(label)}</span>'
+    if sub:
+        text += f'<span class="org-sub">{html.escape(sub)}</span>'
+    box = f'<div class="org-box {css}">{text}</div>'
+    if children:
+        box += f'<ul>{"".join(children)}</ul>'
+    return f"<li>{box}</li>"
+
+
+def _org_leaf(label: str, names: list[str]) -> str:
+    """맨 아래 칸. 세로쓰기로 제목과 이름을 줄마다 둔다."""
+    lines = [f'<span class="org-label">{html.escape(label)}</span>']
+    lines.extend(f'<span class="org-sub">{html.escape(name)}</span>' for name in names)
+    return f'<li><div class="org-box org-leaf">{"".join(lines)}</div></li>'
+
+
+def _class_teacher_names(rows: list[dict]) -> list[str]:
+    names: set[str] = set()
+    for row in rows:
+        for teacher in row.get("teachers") or []:
+            name = str(teacher.get("teacher_name") or "").strip()
+            if name:
+                names.add(name)
+    if not names:
+        for row in rows:
+            name = str(row.get("teacher_name") or "").strip()
+            if name:
+                names.add(name)
+    return sorted(names)
+
+
+def _org_dept_nodes(rows: list[dict]) -> list[str]:
+    tree, loose = _group_rows(rows)
+    nodes: list[str] = []
+    for part in sorted(tree):
+        grades = tree[part]
+        part_count = sum(len(members) for classes in grades.values() for members in classes.values())
+        grade_nodes: list[str] = []
+        for grade in sorted(grades):
+            classes = grades[grade]
+            grade_count = sum(len(members) for members in classes.values())
+            class_nodes = [
+                _org_leaf(f"{klass}반", [f"{len(classes[klass])}명", *_class_teacher_names(classes[klass])])
+                for klass in sorted(classes)
+            ]
+            grade_nodes.append(_org_node(f"{grade}학년", f"{grade_count}명", children=class_nodes))
+        nodes.append(_org_node(f"유년{part}부", f"{part_count}명", children=grade_nodes))
+    if loose:
+        nodes.append(_org_leaf("미배정", [f"{len(loose)}명"]))
+    return nodes
+
+
+def _org_staff_nodes(staff: list[dict]) -> list[str]:
+    grouped: dict[str, list[dict]] = {}
+    for row in staff:
+        kind = str(row.get("member_type1") or "").strip() or "미지정"
+        grouped.setdefault(kind, []).append(row)
+    nodes: list[str] = []
+    for kind in sorted(grouped, key=_staff_sort_key):
+        subgroups: dict[str, list[str]] = {}
+        for person in grouped[kind]:
+            type2 = str(person.get("member_type2") or "").strip()
+            name = str(person.get("teacher_name") or "").strip() or "(이름 없음)"
+            subgroups.setdefault(type2, []).append(name)
+        if set(subgroups) == {""}:
+            leaves = [_org_leaf(name, []) for name in sorted(subgroups[""])]
+        else:
+            leaves = [
+                _org_leaf(type2 or "기타", sorted(subgroups[type2]))
+                for type2 in sorted(subgroups, key=lambda value: (value == "", value))
+            ]
+        nodes.append(_org_node(kind, f"{len(grouped[kind])}명", children=leaves))
+    return nodes
+
+
+_ORG_CHART_CSS = """
+<style>
+[data-testid="stMarkdownContainer"] p.tree-org-title { margin-top: 0.85rem; }
+.org-chart {
+    overflow-x: auto;
+    padding: 0.5rem 0 0.75rem;
+}
+.org-chart ul {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    margin: 0;
+    padding: 18px 0 0;
+}
+.org-chart > ul { padding-top: 0; width: max-content; min-width: 100%; }
+.org-chart li {
+    position: relative;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin: 0;
+    padding: 18px 3px 0;
+}
+.org-chart li::before,
+.org-chart li::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 50%;
+    width: 50%;
+    height: 18px;
+    border-top: 2px solid #4a7fd4;
+}
+.org-chart li::after {
+    right: auto;
+    left: 50%;
+    border-left: 2px solid #4a7fd4;
+}
+.org-chart li:only-child::before,
+.org-chart li:only-child::after { display: none; }
+.org-chart li:only-child { padding-top: 0; }
+.org-chart li:first-child::before,
+.org-chart li:last-child::after { border: 0 none; }
+.org-chart li:last-child::before { border-right: 2px solid #4a7fd4; }
+.org-chart ul ul::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    height: 18px;
+    border-left: 2px solid #4a7fd4;
+}
+.org-chart > ul > li { padding-top: 0; }
+.org-chart > ul > li::before,
+.org-chart > ul > li::after { display: none; }
+.org-box {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    min-width: 4.5rem;
+    padding: 0.4rem 0.7rem;
+    background: #4a7fd4;
+    color: #fff;
+    font-size: 0.85rem;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+.org-box.org-root { min-width: 7rem; font-size: 0.95rem; }
+.org-box .org-label { font-weight: 700; }
+.org-box .org-sub { font-size: 0.72rem; opacity: 0.9; }
+.org-box.org-leaf {
+    min-width: 0;
+    min-height: 5.5rem;
+    padding: 0.5rem 0.25rem;
+    writing-mode: vertical-rl;
+    text-orientation: upright;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    letter-spacing: 1px;
+}
+</style>
+"""
+
+
+def _render_org_chart(rows: list[dict], staff: list[dict]) -> None:
+    """전도사님 아래 부서(부·학년·반)와 운영단(유형1·유형2)을 도형과 선으로 그린다."""
+    st.markdown(_ORG_CHART_CSS, unsafe_allow_html=True)
+    st.markdown('<p class="tree-section tree-org-title">조직도</p>', unsafe_allow_html=True)
+    dept = _org_node("부서", f"{len(rows)}명", children=_org_dept_nodes(rows) or None)
+    staff_node = _org_node("운영단", f"{len(staff)}명", children=_org_staff_nodes(staff) or None)
+    root = _org_node("전도사님", css="org-root", children=[dept, staff_node])
+    st.markdown(f'<div class="org-chart"><ul>{root}</ul></div>', unsafe_allow_html=True)
+
+
 def render(*, force_refresh: bool = False) -> None:
     """선택한 연도의 회원을 부·학년·반 트리로 보여 준다."""
     st.markdown(
@@ -513,7 +691,8 @@ def render(*, force_refresh: bool = False) -> None:
     )
     if st.session_state.get("tree_list_year") not in YEAR_OPTIONS:
         st.session_state["tree_list_year"] = DEFAULT_YEAR
-    year_col, _ = st.columns([1, 5])
+    chart_open = bool(st.session_state.get("tree_org_chart_open", False))
+    year_col, chart_col, _ = st.columns([1, 0.6, 4.4], vertical_alignment="bottom")
     with year_col:
         selected_year = st.selectbox(
             "기준 연도",
@@ -522,6 +701,13 @@ def render(*, force_refresh: bool = False) -> None:
             key="tree_list_year",
             accept_new_options=False,
             filter_mode=None,
+        )
+    with chart_col:
+        st.button(
+            "조직도",
+            key="tree_org_chart_btn",
+            type="primary" if chart_open else "secondary",
+            on_click=_toggle_org_chart,
         )
 
     try:
@@ -554,6 +740,8 @@ def render(*, force_refresh: bool = False) -> None:
                 opened=staff_opened,
                 generation=staff_generation,
             )
+    if chart_open:
+        _render_org_chart(rows, staff)
     _render_chat(
         rows,
         messages_key="tree_messages",
