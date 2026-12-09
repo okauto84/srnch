@@ -95,15 +95,44 @@ def _group_rows(rows: list[dict]) -> tuple[dict, list[dict]]:
     return tree, loose
 
 
-def _class_label(rows: list[dict], klass: int) -> str:
-    teacher = ""
+def _teacher_label(teacher: dict) -> str:
+    """담임 이름 옆에 연락처가 있으면 붙인다."""
+    name = str(teacher.get("teacher_name") or "").strip()
+    if not name:
+        return ""
+    phone = str(teacher.get("phone") or "").strip()
+    if phone:
+        return f"{name} · {phone}"
+    return name
+
+
+def _class_teachers(rows: list[dict]) -> list[str]:
+    """같은 반 담임 이름을 연락처와 함께, 이름순으로 모은다."""
+    found: dict[tuple[str, str], str] = {}
+    for row in rows:
+        for teacher in row.get("teachers") or []:
+            label = _teacher_label(teacher)
+            if not label:
+                continue
+            name = str(teacher.get("teacher_name") or "").strip()
+            phone = str(teacher.get("phone") or "").strip()
+            found[(name, phone)] = label
+    if found:
+        return [found[key] for key in sorted(found)]
+    names: list[str] = []
     for row in rows:
         teacher = str(row.get("teacher_name") or "").strip()
         if teacher:
+            names.append(teacher)
             break
+    return names
+
+
+def _class_label(rows: list[dict], klass: int) -> str:
     head = f"{klass:02d}반 · ({len(rows)}명)"
-    if teacher:
-        return f"{head} · {teacher}"
+    teachers = _class_teachers(rows)
+    if teachers:
+        return f"{head} · {', '.join(teachers)}"
     return head
 
 
