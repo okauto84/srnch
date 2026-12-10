@@ -265,7 +265,7 @@ def _fetch_staff(url: str, key: str, year: int) -> list[dict]:
     response = (
         create_client(url, key)
         .table("srnch_teacher")
-        .select("year,teacher_name,member_type1,member_type2,phone")
+        .select("year,teacher_name,part,member_type1,member_type2,phone")
         .eq("year", year)
         .limit(2000)
         .execute()
@@ -432,6 +432,15 @@ def _org_staff_unit(label: str, sub: str, names: list[str]) -> str:
     return f'<div class="org-staff-unit">{box}{_org_names_box(names)}</div>'
 
 
+def _staff_org_name(row: dict) -> str:
+    """조직도 운영단 이름. 1부는 (1), 2부는 (2)를 붙인다."""
+    name = str(row.get("teacher_name") or "").strip() or "(이름 없음)"
+    part = _as_int(row.get("part"))
+    if part in (1, 2):
+        return f"{name}({part})"
+    return name
+
+
 def _org_staff_nodes(staff: list[dict]) -> list[str]:
     grouped: dict[str, list[dict]] = {}
     for row in staff:
@@ -442,8 +451,7 @@ def _org_staff_nodes(staff: list[dict]) -> list[str]:
         subgroups: dict[str, list[str]] = {}
         for person in grouped[kind]:
             type2 = str(person.get("member_type2") or "").strip()
-            name = str(person.get("teacher_name") or "").strip() or "(이름 없음)"
-            subgroups.setdefault(type2, []).append(name)
+            subgroups.setdefault(type2, []).append(_staff_org_name(person))
         if set(subgroups) == {""}:
             unit = _org_staff_unit(kind, f"{len(grouped[kind])}명", sorted(subgroups[""]))
             nodes.append(f"<li>{unit}</li>")
