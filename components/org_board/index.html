@@ -90,6 +90,12 @@
       pointer-events: none;
       user-select: none;
     }
+    .teacher-new {
+      margin-left: 1px;
+      font-size: 0.75em;
+      font-weight: 700;
+      color: #2563eb;
+    }
     .cell.selected {
       background: #dcedfb;
       border-color: #8eb4d8;
@@ -557,6 +563,19 @@
       requestAnimationFrame(fit);
     }
 
+    function appendTeacherNames(el, names) {
+      names.forEach(function (entry, index) {
+        if (index > 0) el.appendChild(document.createTextNode(", "));
+        el.appendChild(document.createTextNode(entry.name));
+        if (entry.isNew) {
+          const mark = document.createElement("span");
+          mark.className = "teacher-new";
+          mark.textContent = "(+)";
+          el.appendChild(mark);
+        }
+      });
+    }
+
     function place(el, column, row, rowSpan) {
       el.style.gridColumn = String(column);
       el.style.gridRow = rowSpan ? row + " / span " + rowSpan : String(row);
@@ -590,9 +609,11 @@
       const classes = spec.classes || [];
       const teacherByCell = new Map();
       (spec.teachers || []).forEach(function (item) {
-        const label = String(item.name || "").trim();
-        if (!label) return;
-        teacherByCell.set(item.dept + "-" + item.grade + "-" + item.klass, label);
+        const names = (item.names || [{ name: item.name, new: false }])
+          .map(function (entry) { return { name: String(entry.name || "").trim(), isNew: !!entry.new }; })
+          .filter(function (entry) { return entry.name; });
+        if (!names.length) return;
+        teacherByCell.set(item.dept + "-" + item.grade + "-" + item.klass, names);
       });
       const board = document.createElement("div");
       board.className = "board";
@@ -639,14 +660,14 @@
             cell.dataset.dept = String(block.dept);
             cell.dataset.grade = String(grade);
             cell.dataset.klass = String(klass);
-            const teacherName = teacherByCell.get(block.dept + "-" + grade + "-" + klass) || "";
-            if (!teacherName) cell.classList.add("no-teacher");
+            const teacherNames = teacherByCell.get(block.dept + "-" + grade + "-" + klass) || [];
+            if (!teacherNames.length) cell.classList.add("no-teacher");
             place(cell, 3 + index, row);
-            if (teacherName) {
+            if (teacherNames.length) {
               cell.dataset.teacher = "1";
               const teacher = document.createElement("div");
               teacher.className = "teacher";
-              teacher.textContent = teacherName;
+              appendTeacherNames(teacher, teacherNames);
               cell.appendChild(teacher);
             }
             const names = document.createElement("div");
@@ -664,10 +685,12 @@
       });
 
       scroller.replaceChildren(board);
+      const looseNew = spec.loose_new || [];
       const looseTeachers = (spec.loose_teachers || [])
-        .map(function (name) { return String(name || "").trim(); })
-        .filter(Boolean);
-      looseTeachersEl.textContent = looseTeachers.join(", ");
+        .map(function (name, index) { return { name: String(name || "").trim(), isNew: !!looseNew[index] }; })
+        .filter(function (entry) { return entry.name; });
+      looseTeachersEl.replaceChildren();
+      appendTeacherNames(looseTeachersEl, looseTeachers);
       looseTeachersTitle.textContent = "반 미지정 담임 · " + looseTeachers.length + "명";
       looseTeachersBox.hidden = !looseTeachers.length;
       renderChips();

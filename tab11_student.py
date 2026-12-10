@@ -517,12 +517,22 @@ def _class_columns(klasses: set[int]) -> list[int]:
     return sorted(klasses)
 
 
-def _org_spec(year: int, rows: list[dict], homerooms: list[dict]) -> dict | None:
+def _org_spec(
+    year: int,
+    rows: list[dict],
+    homerooms: list[dict],
+    prev_names: set[str] | None = None,
+) -> dict | None:
     """기준 연도 학생과 담임을 부-학년-반으로 맞춰 조직 구분 데이터로 만든다.
 
     학생이 없는 반의 담임도 반 칸을 만들고, 부-학년-반이 비어 있는 학생은
     dept·grade·klass를 0으로 두어 미배정으로 보낸다.
+    prev_names가 비어 있지 않으면 그 명단에 없는 담임을 신규(new)로 표시한다.
     """
+
+    def is_new(name: str) -> bool:
+        return bool(prev_names) and name not in prev_names
+
     pending: list[dict] = []
     seen: set[int] = set()
     grades_by_dept: dict[int, set[int]] = {}
@@ -559,7 +569,7 @@ def _org_spec(year: int, rows: list[dict], homerooms: list[dict]) -> dict | None
             klasses.add(klass)
 
     teacher_names: dict[tuple[int, int, int], set[str]] = {}
-    loose_teachers: set[str] = set()
+    loose_teachers: dict[str, bool] = {}
     for row in homerooms:
         name = str(row.get("teacher_name") or "").strip()
         if not name:
@@ -567,7 +577,7 @@ def _org_spec(year: int, rows: list[dict], homerooms: list[dict]) -> dict | None
         parsed = _parse_org_div(_org_div_text(row))
         if parsed is None:
             part = _as_int(row.get("part"))
-            loose_teachers.add(f"{name}({part}부)" if part is not None else name)
+            loose_teachers[f"{name}({part}부)" if part is not None else name] = is_new(name)
             continue
         dept, grade, klass = parsed
         teacher_names.setdefault(parsed, set()).add(name)
@@ -598,10 +608,17 @@ def _org_spec(year: int, rows: list[dict], homerooms: list[dict]) -> dict | None
         ],
         "members": members,
         "teachers": [
-            {"dept": dept, "grade": grade, "klass": klass, "name": ", ".join(sorted(names))}
+            {
+                "dept": dept,
+                "grade": grade,
+                "klass": klass,
+                "name": ", ".join(sorted(names)),
+                "names": [{"name": name, "new": is_new(name)} for name in sorted(names)],
+            }
             for (dept, grade, klass), names in sorted(teacher_names.items())
         ],
         "loose_teachers": sorted(loose_teachers),
+        "loose_new": [loose_teachers[label] for label in sorted(loose_teachers)],
     }
 
 
@@ -1087,7 +1104,14 @@ def _render_org_board(year: int, rows: list[dict]) -> None:
     except Exception as exc:  # noqa: BLE001
         st.error(f"담임 목록을 불러오지 못했습니다: {exc}")
         homerooms = []
-    spec = _org_spec(year, rows, homerooms)
+    try:
+        prev_names = {
+            str(row.get("teacher_name") or "").strip()
+            for row in _load_homerooms(year - 1)
+        } - {""}
+    except Exception:  # noqa: BLE001
+        prev_names = set()
+    spec = _org_spec(year, rows, homerooms, prev_names)
     if spec is None:
         st.info(f"{year}년 조직 구분에 표시할 학생과 담임이 없습니다.")
         return
