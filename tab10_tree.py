@@ -356,8 +356,8 @@ def _org_student_html(row: dict) -> str:
     return f'<span class="org-student{tone}">{html.escape(f"{name}{mark}" or "(이름 없음)")}</span>'
 
 
-def _org_class_html(klass: int, members: list[dict], *, show_names: bool) -> str:
-    """반 칸. 반 이름 아래 담임(인원)을 쓰고, 옵션에 따라 아래 사각형에 학생 이름을 둔다."""
+def _org_class_html(klass: int, members: list[dict], *, name_lines: int) -> str:
+    """반 칸. 반 이름 아래 담임(인원)을 쓰고, name_lines가 있으면 그 줄 수 높이의 사각형에 학생 이름을 둔다."""
     teachers = ", ".join(_class_teacher_names(members))
     count = f"{teachers}({len(members)}명)" if teachers else f"{len(members)}명"
     lead = " org-lead" if _class_has_lead(members) else ""
@@ -365,9 +365,9 @@ def _org_class_html(klass: int, members: list[dict], *, show_names: bool) -> str
         f'<div class="org-box{lead}"><span class="org-label">{klass}반</span>'
         f'<span class="org-sub">{html.escape(count)}</span></div>'
     )
-    if show_names:
+    if name_lines:
         names = "".join(_org_student_html(member) for member in members)
-        box += f'<div class="org-names">{names}</div>'
+        box += f'<div class="org-names org-names-fixed" style="--name-lines: {name_lines};">{names}</div>'
     return f'<div class="org-class">{box}</div>'
 
 
@@ -384,16 +384,18 @@ def _lead_groups(classes: dict[int, list[dict]]) -> list[tuple[int | None, list[
     return groups
 
 
-def _org_grade_node(grade: int, classes: dict[int, list[dict]], *, show_names: bool) -> str:
+def _org_grade_node(grade: int, classes: dict[int, list[dict]], *, name_lines: int) -> str:
     """학년 칸 아래 팀장 반을 가지로 두고, 하위 반은 팀장 반 아래 세로로 나열한다."""
     count = sum(len(members) for members in classes.values())
     items: list[str] = []
     for head, subs in _lead_groups(classes):
+        if head is None:
+            head, subs = subs[0], subs[1:]
         stack = "".join(
-            f'<div class="org-stack-item">{_org_class_html(klass, classes[klass], show_names=show_names)}</div>'
+            f'<div class="org-stack-item">{_org_class_html(klass, classes[klass], name_lines=name_lines)}</div>'
             for klass in subs
         )
-        head_html = "" if head is None else _org_class_html(head, classes[head], show_names=show_names)
+        head_html = _org_class_html(head, classes[head], name_lines=name_lines)
         stack_html = f'<div class="org-stack">{stack}</div>' if stack else ""
         items.append(f"<li>{head_html}{stack_html}</li>")
     box = (
@@ -429,12 +431,17 @@ def _class_teacher_names(rows: list[dict]) -> list[str]:
 
 def _org_dept_nodes(rows: list[dict], *, show_names: bool) -> list[str]:
     tree, loose = _group_rows(rows)
+    largest = max(
+        (len(members) for grades in tree.values() for classes in grades.values() for members in classes.values()),
+        default=0,
+    )
+    name_lines = max(largest, 1) if show_names else 0
     nodes: list[str] = []
     for part in sorted(tree):
         grades = tree[part]
         part_count = sum(len(members) for classes in grades.values() for members in classes.values())
         grade_nodes = [
-            _org_grade_node(grade, grades[grade], show_names=show_names) for grade in sorted(grades)
+            _org_grade_node(grade, grades[grade], name_lines=name_lines) for grade in sorted(grades)
         ]
         nodes.append(_org_node(f"유년{part}부", f"{part_count}명", children=grade_nodes))
     if loose:
@@ -555,12 +562,14 @@ _ORG_CHART_CSS = """
     left: 50%;
     border-left: 2px solid #4a7fd4;
 }
-.org-chart li:only-child::before,
-.org-chart li:only-child::after { display: none; }
-.org-chart li:only-child { padding-top: 0; }
 .org-chart li:first-child::before,
 .org-chart li:last-child::after { border: 0 none; }
 .org-chart li:last-child::before { border-right: 2px solid #4a7fd4; }
+.org-chart li:only-child::before { display: none; }
+.org-chart li:only-child::after {
+    border-top: 0 none;
+    border-left: 2px solid #4a7fd4;
+}
 .org-chart ul ul::before {
     content: "";
     position: absolute;
@@ -570,8 +579,8 @@ _ORG_CHART_CSS = """
     border-left: 2px solid #4a7fd4;
 }
 .org-chart > ul > li { padding-top: 0; }
-.org-chart > ul > li::before,
-.org-chart > ul > li::after { display: none; }
+.org-chart > ul > li:only-child::before,
+.org-chart > ul > li:only-child::after { display: none; }
 .org-box {
     display: inline-flex;
     flex-direction: column;
@@ -595,9 +604,14 @@ _ORG_CHART_CSS = """
 .org-class {
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: stretch;
 }
-.org-class .org-box { min-width: 5.5rem; }
+.org-class .org-box { min-width: 5.5rem; box-sizing: border-box; }
+.org-names.org-names-fixed {
+    box-sizing: border-box;
+    justify-content: flex-start;
+    height: calc(var(--name-lines) * 1.35em + 0.6rem + 2px);
+}
 .org-names {
     position: relative;
     display: flex;
