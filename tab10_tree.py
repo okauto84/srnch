@@ -867,7 +867,7 @@ def _render_org_chart(rows: list[dict], staff: list[dict], *, year: int) -> None
         )
     with students_col:
         st.download_button(
-            "이미지 내려받기",
+            "학생 포함 내려받기",
             data=_org_chart_xlsx(rows, staff, students=True),
             file_name=f"조직도(학생포함)_{year}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
