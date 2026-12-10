@@ -547,8 +547,8 @@ def _staff_is_lead(row: dict) -> bool:
     return type2 == ("부장" if kind == "기섬부" else "팀장")
 
 
-def _staff_excel_columns(staff: list[dict]) -> list[tuple[str, list[str], list[str]]]:
-    """유형1마다 (유형1, 1부 이름, 2부 이름). 팀장 줄을 모든 열에서 맞추고, 2부가 아니면 1부 열에 둔다."""
+def _staff_excel_columns(staff: list[dict]) -> tuple[list[tuple[str, list[str], list[str]]], int]:
+    """유형1마다 (유형1, 1부 이름, 2부 이름)과 팀장 줄 수. 팀장 줄을 모든 열에서 맞추고, 2부가 아니면 1부 열에 둔다."""
     grouped: dict[str, list[dict]] = {}
     for row in staff:
         kind = str(row.get("member_type1") or "").strip() or "미지정"
@@ -577,23 +577,29 @@ def _staff_excel_columns(staff: list[dict]) -> list[tuple[str, list[str], list[s
             head += [""] * (lead_lines - len(head))
             lines.append(head + [name(row) for row in sorted(others[side], key=other_key)])
         columns.append((kind, lines[0], lines[1]))
-    return columns
+    return columns, lead_lines
 
 
-def _dept_excel_groups(classes: dict[int, list[dict]]) -> list[list[tuple[str, str]]]:
-    """팀장 반부터 하위 반까지 (반, 담임) 줄 목록."""
-    groups: list[list[tuple[str, str]]] = []
+def _dept_excel_groups(classes: dict[int, list[dict]]) -> list[list[tuple[str, str, list[dict]]]]:
+    """팀장 반부터 하위 반까지 (반, 담임, 학생) 줄 목록."""
+    groups: list[list[tuple[str, str, list[dict]]]] = []
     for head, subs in _lead_groups(classes):
         if head is None:
             head, subs = subs[0], subs[1:]
         groups.append(
-            [(f"{klass}반", ", ".join(_class_teacher_names(classes[klass]))) for klass in (head, *subs)]
+            [
+                (f"{klass}반", ", ".join(_class_teacher_names(classes[klass])), classes[klass])
+                for klass in (head, *subs)
+            ]
         )
     return groups
 
 
-def _org_chart_xlsx(rows: list[dict], staff: list[dict]) -> bytes:
-    """조직도를 출력 양식 엑셀로 만든다. 운영단은 유형1별 1부·2부 열, 부서는 팀장 반별 반·담임 열이다."""
+def _org_chart_xlsx(rows: list[dict], staff: list[dict], *, students: bool = False) -> bytes:
+    """조직도를 출력 양식 엑셀로 만든다. 운영단은 유형1별 1부·2부 열, 부서는 팀장 반별 반·담임 열이다.
+
+    students면 운영단 팀장과 반·담임 줄을 굵게 하고, 반 줄 아래에 순번과 학생 이름을 둔다.
+    """
     book = Workbook()
     sheet = book.active
     sheet.title = "조직도"
@@ -602,13 +608,23 @@ def _org_chart_xlsx(rows: list[dict], staff: list[dict]) -> bytes:
     thin = Side(style="thin")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
     center = Alignment(horizontal="center", vertical="center")
+    right = Alignment(horizontal="right", vertical="center")
 
-    def put(row: int, col: int, value: str, *, head: bool = False) -> None:
-        cell = sheet.cell(row=row, column=col, value=value or None)
+    def put(
+        row: int,
+        col: int,
+        value: str | int,
+        *,
+        head: bool = False,
+        strong: bool = False,
+        align: Alignment = center,
+    ) -> None:
+        cell = sheet.cell(row=row, column=col, value=None if value == "" else value)
         cell.border = border
-        cell.alignment = center
-        if head:
+        cell.alignment = align
+        if head or strong:
             cell.font = bold
+        if head:
             cell.fill = fill
 
     def header(row: int, first: int, last: int, value: str) -> None:
@@ -617,38 +633,66 @@ def _org_chart_xlsx(rows: list[dict], staff: list[dict]) -> bytes:
         if last > first:
             sheet.merge_cells(start_row=row, start_column=first, end_row=row, end_column=last)
 
-    def body(top: int, columns: list[list[str]]) -> int:
+    def body(top: int, columns: list[list[str]], *, strong_lines: int = 0) -> int:
         height = max((len(lines) for lines in columns), default=0)
         for col, lines in enumerate(columns, start=1):
             for offset in range(height):
-                put(top + offset, col, lines[offset] if offset < len(lines) else "")
+                value = lines[offset] if offset < len(lines) else ""
+                put(top + offset, col, value, strong=offset < strong_lines)
         return height
 
     sheet.cell(row=1, column=1, value="■ 운영단").font = bold
+    staff_columns, lead_lines = _staff_excel_columns(staff)
     staff_lines: list[list[str]] = []
-    for index, (kind, first, second) in enumerate(_staff_excel_columns(staff)):
+    for index, (kind, first, second) in enumerate(staff_columns):
         col = index * 2 + 1
         header(2, col, col + 1, kind)
         put(3, col, "1부", head=True)
         put(3, col + 1, "2부", head=True)
         staff_lines.extend([first, second])
-    top = 4 + body(4, staff_lines) + 1
+    top = 4 + body(4, staff_lines, strong_lines=lead_lines if students else 0) + 1
 
     sheet.cell(row=top, column=1, value="■ 부서").font = bold
     tree, _ = _group_rows(rows)
-    dept_lines: list[list[str]] = []
+    dept_groups: list[list[tuple[str, str, list[dict]]]] = []
     col = 1
     for part in sorted(tree):
         part_first = col
         for grade in sorted(tree[part]):
             grade_first = col
             for group in _dept_excel_groups(tree[part][grade]):
-                dept_lines.append([klass for klass, _ in group])
-                dept_lines.append([teachers for _, teachers in group])
+                dept_groups.append(group)
                 col += 2
             header(top + 2, grade_first, col - 1, f"{grade}학년")
         header(top + 1, part_first, col - 1, f"유년{part}부")
-    body(top + 3, dept_lines)
+
+    if not students:
+        dept_lines: list[list[str]] = []
+        for group in dept_groups:
+            dept_lines.append([klass for klass, _, _ in group])
+            dept_lines.append([teachers for _, teachers, _ in group])
+        body(top + 3, dept_lines)
+    else:
+        row = top + 3
+        levels = max((len(group) for group in dept_groups), default=0)
+        for level in range(levels):
+            height = 1 + max(len(group[level][2]) for group in dept_groups if level < len(group))
+            for index, group in enumerate(dept_groups):
+                col = index * 2 + 1
+                for offset in range(height):
+                    put(row + offset, col, "", strong=offset == 0)
+                    put(row + offset, col + 1, "", strong=offset == 0)
+                if level >= len(group):
+                    continue
+                klass, teachers, members = group[level]
+                put(row, col, klass, strong=True)
+                put(row, col + 1, teachers, strong=True)
+                for number, member in enumerate(members, start=1):
+                    name = str(member.get("name") or "").strip()
+                    mark = str(member.get("name_distinct") or "").strip()
+                    put(row + number, col, number, align=right)
+                    put(row + number, col + 1, f"{name}{mark}" or "(이름 없음)")
+            row += height
 
     buffer = BytesIO()
     book.save(buffer)
@@ -807,7 +851,10 @@ _ORG_CHART_CSS = """
 def _render_org_chart(rows: list[dict], staff: list[dict], *, year: int) -> None:
     """전도사님 아래 부서(부·학년·반)와 운영단(유형1·유형2)을 도형과 선으로 그린다."""
     st.markdown(_ORG_CHART_CSS, unsafe_allow_html=True)
-    title_col, download_col, option_col = st.columns([1, 1, 6], vertical_alignment="center")
+    title_col, download_col, students_col, option_col = st.columns(
+        [1, 1, 1, 6],
+        vertical_alignment="center",
+    )
     with title_col:
         st.markdown('<p class="tree-section-label tree-section-next">조직도</p>', unsafe_allow_html=True)
     with download_col:
@@ -817,6 +864,14 @@ def _render_org_chart(rows: list[dict], staff: list[dict], *, year: int) -> None
             file_name=f"조직도_{year}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="tree_org_download",
+        )
+    with students_col:
+        st.download_button(
+            "이미지 내려받기",
+            data=_org_chart_xlsx(rows, staff, students=True),
+            file_name=f"조직도(학생포함)_{year}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="tree_org_download_students",
         )
     with option_col:
         names_option = st.radio(
