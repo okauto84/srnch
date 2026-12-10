@@ -330,10 +330,6 @@ def _render_staff(rows: list[dict], *, year: int, opened: bool, generation: int)
                         st.write(_staff_text(person))
 
 
-def _toggle_org_chart() -> None:
-    st.session_state["tree_org_chart_open"] = not st.session_state.get("tree_org_chart_open", False)
-
-
 def _org_node(label: str, sub: str = "", *, css: str = "", children: list[str] | None = None) -> str:
     """조직도 한 칸. 자식이 있으면 아래에 선으로 잇는다."""
     text = f'<span class="org-label">{html.escape(label)}</span>'
@@ -806,8 +802,7 @@ def render(*, force_refresh: bool = False) -> None:
     )
     if st.session_state.get("tree_list_year") not in YEAR_OPTIONS:
         st.session_state["tree_list_year"] = DEFAULT_YEAR
-    chart_open = bool(st.session_state.get("tree_org_chart_open", False))
-    year_col, chart_col, _ = st.columns([1, 0.6, 4.4], vertical_alignment="bottom")
+    year_col, _ = st.columns([1, 5], vertical_alignment="bottom")
     with year_col:
         selected_year = st.selectbox(
             "기준 연도",
@@ -816,13 +811,6 @@ def render(*, force_refresh: bool = False) -> None:
             key="tree_list_year",
             accept_new_options=False,
             filter_mode=None,
-        )
-    with chart_col:
-        st.button(
-            "조직도",
-            key="tree_org_chart_btn",
-            type="primary" if chart_open else "secondary",
-            on_click=_toggle_org_chart,
         )
 
     try:
@@ -855,8 +843,7 @@ def render(*, force_refresh: bool = False) -> None:
                 opened=staff_opened,
                 generation=staff_generation,
             )
-    if chart_open:
-        _render_org_chart(rows, staff)
+    _render_org_chart(rows, staff)
     _render_chat(
         rows,
         messages_key="tree_messages",
