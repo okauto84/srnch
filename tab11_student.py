@@ -1138,6 +1138,76 @@ def _render_org_board(year: int, rows: list[dict]) -> None:
     st.rerun()
 
 
+def _composition_counts(rows: list[dict]) -> dict[tuple[int, int], dict[int, dict[str, int]]]:
+    """부-학년별로 반마다 남·여·미상 인원을 센다. 부-학년-반이 없는 학생은 뺀다."""
+    counts: dict[tuple[int, int], dict[int, dict[str, int]]] = {}
+    seen: set[int] = set()
+    for row in rows:
+        parsed = _parse_org_div(_org_div_text(row))
+        member_id = _as_int(row.get("id"))
+        if parsed is None or member_id is None or member_id in seen:
+            continue
+        seen.add(member_id)
+        dept, grade, klass = parsed
+        gender = str(row.get("gender") or "").strip()
+        key = gender if gender in ("남", "여") else "?"
+        cell = counts.setdefault((dept, grade), {}).setdefault(klass, {"남": 0, "여": 0, "?": 0})
+        cell[key] += 1
+    return counts
+
+
+def _composition_card(dept: int, grade: int, classes: dict[int, dict[str, int]]) -> str:
+    widest = max(sum(cell.values()) for cell in classes.values()) or 1
+    has_unknown = any(cell["?"] for cell in classes.values())
+    legend = [
+        '<span class="comp-key"><i style="background:#6497d9"></i>남학생</span>',
+        '<span class="comp-key"><i style="background:#e89aae"></i>여학생</span>',
+    ]
+    if has_unknown:
+        legend.append('<span class="comp-key"><i style="background:#b8bcc4"></i>미상</span>')
+    lines = [
+        '<div class="comp-card">',
+        f'<div class="comp-title">{dept}부 {grade}학년</div>',
+        f'<div class="comp-head"><div>{"".join(legend)}</div><span>단위: 명</span></div>',
+    ]
+    totals = {"남": 0, "여": 0, "?": 0}
+    for klass in sorted(classes):
+        cell = classes[klass]
+        total = sum(cell.values())
+        segments = []
+        for key, cls in (("남", "comp-m"), ("여", "comp-f"), ("?", "comp-u")):
+            totals[key] += cell[key]
+            if cell[key]:
+                segments.append(
+                    f'<div class="{cls}" style="width:{cell[key] / widest * 100:.2f}%">{cell[key]}</div>'
+                )
+        lines.append(
+            f'<div class="comp-row"><span class="comp-label">{klass}반</span>'
+            f'<div class="comp-bar">{"".join(segments)}</div>'
+            f'<span class="comp-total">{total}명</span></div>'
+        )
+    summary = f'남 {totals["남"]}명 / 여 {totals["여"]}명'
+    if totals["?"]:
+        summary += f' / 미상 {totals["?"]}명'
+    summary += f' / 총 {sum(totals.values())}명'
+    lines.append(f'<div class="comp-sum"><span>합계</span><span>{summary}</span></div>')
+    lines.append("</div>")
+    return "".join(lines)
+
+
+def _render_composition(rows: list[dict]) -> None:
+    """조직 구분 아래 부-학년별 반 남녀 구성 차트."""
+    st.markdown('<p class="tree-section">구성 현황</p>', unsafe_allow_html=True)
+    counts = _composition_counts(rows)
+    if not counts:
+        st.info("구성 현황에 표시할 학생이 없습니다.")
+        return
+    cards = "".join(
+        _composition_card(dept, grade, counts[(dept, grade)]) for dept, grade in sorted(counts)
+    )
+    st.markdown(f'<div class="comp-grid">{cards}</div>', unsafe_allow_html=True)
+
+
 def render(*, force_refresh: bool = False) -> None:
     st.markdown(
         """
@@ -1271,6 +1341,73 @@ def render(*, force_refresh: bool = False) -> None:
             font-weight: 700;
             line-height: 1 !important;
             white-space: nowrap;
+        }
+        .comp-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+            gap: 0.9rem;
+            margin: 0.3rem 0 0.4rem;
+        }
+        .comp-card {
+            padding: 0.6rem 0.75rem;
+            border: 1px solid rgba(128, 128, 128, 0.25);
+            border-radius: 8px;
+            font-size: 0.8rem;
+        }
+        .comp-title {
+            margin-bottom: 0.35rem;
+            font-size: 0.9rem;
+            font-weight: 700;
+        }
+        .comp-head,
+        .comp-sum {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            color: rgba(128, 128, 128, 0.95);
+            font-size: 0.72rem;
+        }
+        .comp-head { margin-bottom: 0.35rem; }
+        .comp-key { margin-right: 0.6rem; white-space: nowrap; }
+        .comp-key i {
+            display: inline-block;
+            width: 0.7rem;
+            height: 0.7rem;
+            margin-right: 0.2rem;
+            border-radius: 2px;
+            vertical-align: -0.1rem;
+        }
+        .comp-row {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin: 0.28rem 0;
+        }
+        .comp-label { flex: 0 0 2.4rem; font-weight: 600; }
+        .comp-total { flex: 0 0 2.4rem; text-align: right; font-weight: 700; }
+        .comp-bar {
+            flex: 1 1 auto;
+            display: flex;
+            height: 1.15rem;
+        }
+        .comp-bar > div:first-child { border-radius: 3px 0 0 3px; }
+        .comp-bar > div:last-child { border-top-right-radius: 3px; border-bottom-right-radius: 3px; }
+        .comp-bar > div {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.7rem;
+            font-weight: 600;
+        }
+        .comp-m { background: #6497d9; color: #fff; }
+        .comp-f { background: #e89aae; color: #5a2a36; }
+        .comp-u { background: #b8bcc4; color: #333; }
+        .comp-sum {
+            margin-top: 0.5rem;
+            padding-top: 0.4rem;
+            border-top: 1px solid rgba(128, 128, 128, 0.2);
+            color: var(--text-color);
+            font-weight: 700;
         }
         [data-testid="stCaptionContainer"] {
             margin-top: 0 !important;
@@ -1415,6 +1552,7 @@ def render(*, force_refresh: bool = False) -> None:
         return
 
     _render_org_board(int(selected_year), indexed)
+    _render_composition(indexed)
 
     st.markdown('<p class="tree-section">인원 현황</p>', unsafe_allow_html=True)
     st.caption(f"총 {len(indexed)}건")
