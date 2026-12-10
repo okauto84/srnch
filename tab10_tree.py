@@ -360,8 +360,9 @@ def _org_class_html(klass: int, members: list[dict], *, show_names: bool) -> str
     """반 칸. 반 이름 아래 담임(인원)을 쓰고, 옵션에 따라 아래 사각형에 학생 이름을 둔다."""
     teachers = ", ".join(_class_teacher_names(members))
     count = f"{teachers}({len(members)}명)" if teachers else f"{len(members)}명"
+    lead = " org-lead" if _class_has_lead(members) else ""
     box = (
-        f'<div class="org-box"><span class="org-label">{klass}반</span>'
+        f'<div class="org-box{lead}"><span class="org-label">{klass}반</span>'
         f'<span class="org-sub">{html.escape(count)}</span></div>'
     )
     if show_names:
@@ -383,6 +384,15 @@ def _org_grade_node(grade: int, classes: dict[int, list[dict]], *, show_names: b
     )
     grid = f'<div class="org-class-grid" style="grid-template-columns: repeat({columns}, auto);">{cells}</div>'
     return f'<li>{box}<div class="org-class-wrap">{grid}</div></li>'
+
+
+def _class_has_lead(rows: list[dict]) -> bool:
+    """반 담임 중 srnch_teacher.member_type2가 팀장인 사람이 있는지 본다."""
+    return any(
+        str(teacher.get("member_type2") or "").strip() == "팀장"
+        for row in rows
+        for teacher in row.get("teachers") or []
+    )
 
 
 def _class_teacher_names(rows: list[dict]) -> list[str]:
@@ -559,6 +569,10 @@ _ORG_CHART_CSS = """
     white-space: nowrap;
 }
 .org-box.org-root { min-width: 7rem; font-size: 0.95rem; }
+.org-box.org-lead {
+    background: #5ddec8;
+    color: #0f3d36;
+}
 .org-box .org-label { font-weight: 700; }
 .org-box .org-sub { font-size: 0.72rem; opacity: 0.9; }
 .org-class-wrap {
