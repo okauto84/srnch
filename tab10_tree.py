@@ -441,6 +441,15 @@ def _staff_org_name(row: dict) -> str:
     return name
 
 
+def _staff_type2_key(value: str) -> tuple:
+    """조직도에서 팀장은 부·팀 바로 아래 첫 칸에 둔다."""
+    if value == "팀장":
+        return (0, value)
+    if value == "":
+        return (2, value)
+    return (1, value)
+
+
 def _org_staff_nodes(staff: list[dict]) -> list[str]:
     grouped: dict[str, list[dict]] = {}
     for row in staff:
@@ -457,7 +466,7 @@ def _org_staff_nodes(staff: list[dict]) -> list[str]:
             nodes.append(f"<li>{unit}</li>")
             continue
         leaves = []
-        for type2 in sorted(subgroups, key=lambda value: (value == "", value)):
+        for type2 in sorted(subgroups, key=_staff_type2_key):
             names = sorted(subgroups[type2])
             team = _org_staff_unit(type2 or "기타", f"{len(names)}명", names)
             leaves.append(f'<div class="org-stack-item">{team}</div>')
