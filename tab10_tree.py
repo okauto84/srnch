@@ -441,6 +441,18 @@ def _staff_org_name(row: dict) -> str:
     return name
 
 
+def _staff_org_order(row: dict) -> tuple:
+    """조직도 이름은 1부, 그다음 2부 순이다."""
+    part = _as_int(row.get("part"))
+    rank = 0 if part == 1 else 1 if part == 2 else 2
+    name = str(row.get("teacher_name") or "").strip()
+    return (rank, name)
+
+
+def _staff_org_names(rows: list[dict]) -> list[str]:
+    return [_staff_org_name(row) for row in sorted(rows, key=_staff_org_order)]
+
+
 def _staff_type2_key(value: str) -> tuple:
     """조직도에서 팀장은 부·팀 바로 아래 첫 칸에 둔다."""
     if value == "팀장":
@@ -457,17 +469,17 @@ def _org_staff_nodes(staff: list[dict]) -> list[str]:
         grouped.setdefault(kind, []).append(row)
     nodes: list[str] = []
     for kind in sorted(grouped, key=_staff_sort_key):
-        subgroups: dict[str, list[str]] = {}
+        subgroups: dict[str, list[dict]] = {}
         for person in grouped[kind]:
             type2 = str(person.get("member_type2") or "").strip()
-            subgroups.setdefault(type2, []).append(_staff_org_name(person))
+            subgroups.setdefault(type2, []).append(person)
         if set(subgroups) == {""}:
-            unit = _org_staff_unit(kind, f"{len(grouped[kind])}명", sorted(subgroups[""]))
+            unit = _org_staff_unit(kind, f"{len(grouped[kind])}명", _staff_org_names(subgroups[""]))
             nodes.append(f"<li>{unit}</li>")
             continue
         leaves = []
         for type2 in sorted(subgroups, key=_staff_type2_key):
-            names = sorted(subgroups[type2])
+            names = _staff_org_names(subgroups[type2])
             team = _org_staff_unit(type2 or "기타", f"{len(names)}명", names)
             leaves.append(f'<div class="org-stack-item">{team}</div>')
         box = (
