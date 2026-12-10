@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import html
+from io import BytesIO
 
 import streamlit as st
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from supabase import create_client
 
 from tab11_student import (
@@ -537,6 +540,121 @@ def _org_staff_nodes(staff: list[dict]) -> list[str]:
     return nodes
 
 
+def _staff_is_lead(row: dict) -> bool:
+    """운영단 팀장 여부. 기섬부는 부장이 팀장이다."""
+    kind = str(row.get("member_type1") or "").strip()
+    type2 = str(row.get("member_type2") or "").strip()
+    return type2 == ("부장" if kind == "기섬부" else "팀장")
+
+
+def _staff_excel_columns(staff: list[dict]) -> list[tuple[str, list[str], list[str]]]:
+    """유형1마다 (유형1, 1부 이름, 2부 이름). 팀장 줄을 모든 열에서 맞추고, 2부가 아니면 1부 열에 둔다."""
+    grouped: dict[str, list[dict]] = {}
+    for row in staff:
+        kind = str(row.get("member_type1") or "").strip() or "미지정"
+        grouped.setdefault(kind, []).append(row)
+    split: list[tuple[str, list[list[dict]], list[list[dict]]]] = []
+    for kind in sorted(grouped, key=_staff_sort_key):
+        leads: list[list[dict]] = [[], []]
+        others: list[list[dict]] = [[], []]
+        for row in grouped[kind]:
+            side = 1 if _as_int(row.get("part")) == 2 else 0
+            (leads if _staff_is_lead(row) else others)[side].append(row)
+        split.append((kind, leads, others))
+    lead_lines = max((len(people) for _, leads, _ in split for people in leads), default=0)
+
+    def name(row: dict) -> str:
+        return str(row.get("teacher_name") or "").strip() or "(이름 없음)"
+
+    def other_key(row: dict) -> tuple:
+        return (_staff_type2_key(str(row.get("member_type2") or "").strip()), name(row))
+
+    columns: list[tuple[str, list[str], list[str]]] = []
+    for kind, leads, others in split:
+        lines = []
+        for side in (0, 1):
+            head = sorted(name(row) for row in leads[side])
+            head += [""] * (lead_lines - len(head))
+            lines.append(head + [name(row) for row in sorted(others[side], key=other_key)])
+        columns.append((kind, lines[0], lines[1]))
+    return columns
+
+
+def _dept_excel_groups(classes: dict[int, list[dict]]) -> list[list[tuple[str, str]]]:
+    """팀장 반부터 하위 반까지 (반, 담임) 줄 목록."""
+    groups: list[list[tuple[str, str]]] = []
+    for head, subs in _lead_groups(classes):
+        if head is None:
+            head, subs = subs[0], subs[1:]
+        groups.append(
+            [(f"{klass}반", ", ".join(_class_teacher_names(classes[klass]))) for klass in (head, *subs)]
+        )
+    return groups
+
+
+def _org_chart_xlsx(rows: list[dict], staff: list[dict]) -> bytes:
+    """조직도를 출력 양식 엑셀로 만든다. 운영단은 유형1별 1부·2부 열, 부서는 팀장 반별 반·담임 열이다."""
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "조직도"
+    bold = Font(bold=True)
+    fill = PatternFill("solid", fgColor="F2F2F2")
+    thin = Side(style="thin")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+    center = Alignment(horizontal="center", vertical="center")
+
+    def put(row: int, col: int, value: str, *, head: bool = False) -> None:
+        cell = sheet.cell(row=row, column=col, value=value or None)
+        cell.border = border
+        cell.alignment = center
+        if head:
+            cell.font = bold
+            cell.fill = fill
+
+    def header(row: int, first: int, last: int, value: str) -> None:
+        for col in range(first, last + 1):
+            put(row, col, value if col == first else "", head=True)
+        if last > first:
+            sheet.merge_cells(start_row=row, start_column=first, end_row=row, end_column=last)
+
+    def body(top: int, columns: list[list[str]]) -> int:
+        height = max((len(lines) for lines in columns), default=0)
+        for col, lines in enumerate(columns, start=1):
+            for offset in range(height):
+                put(top + offset, col, lines[offset] if offset < len(lines) else "")
+        return height
+
+    sheet.cell(row=1, column=1, value="■ 운영단").font = bold
+    staff_lines: list[list[str]] = []
+    for index, (kind, first, second) in enumerate(_staff_excel_columns(staff)):
+        col = index * 2 + 1
+        header(2, col, col + 1, kind)
+        put(3, col, "1부", head=True)
+        put(3, col + 1, "2부", head=True)
+        staff_lines.extend([first, second])
+    top = 4 + body(4, staff_lines) + 1
+
+    sheet.cell(row=top, column=1, value="■ 부서").font = bold
+    tree, _ = _group_rows(rows)
+    dept_lines: list[list[str]] = []
+    col = 1
+    for part in sorted(tree):
+        part_first = col
+        for grade in sorted(tree[part]):
+            grade_first = col
+            for group in _dept_excel_groups(tree[part][grade]):
+                dept_lines.append([klass for klass, _ in group])
+                dept_lines.append([teachers for _, teachers in group])
+                col += 2
+            header(top + 2, grade_first, col - 1, f"{grade}학년")
+        header(top + 1, part_first, col - 1, f"유년{part}부")
+    body(top + 3, dept_lines)
+
+    buffer = BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
 _ORG_CHART_CSS = """
 <style>
 .org-chart {
@@ -686,12 +804,20 @@ _ORG_CHART_CSS = """
 """
 
 
-def _render_org_chart(rows: list[dict], staff: list[dict]) -> None:
+def _render_org_chart(rows: list[dict], staff: list[dict], *, year: int) -> None:
     """전도사님 아래 부서(부·학년·반)와 운영단(유형1·유형2)을 도형과 선으로 그린다."""
     st.markdown(_ORG_CHART_CSS, unsafe_allow_html=True)
-    title_col, option_col = st.columns([1, 6], vertical_alignment="center")
+    title_col, download_col, option_col = st.columns([1, 1, 6], vertical_alignment="center")
     with title_col:
         st.markdown('<p class="tree-section-label tree-section-next">조직도</p>', unsafe_allow_html=True)
+    with download_col:
+        st.download_button(
+            "내려받기",
+            data=_org_chart_xlsx(rows, staff),
+            file_name=f"조직도_{year}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="tree_org_download",
+        )
     with option_col:
         names_option = st.radio(
             "학생 이름",
@@ -842,7 +968,8 @@ def render(*, force_refresh: bool = False) -> None:
             height: auto !important;
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stElementContainer"],
-        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] {
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"],
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stDownloadButton"] {
             display: flex !important;
             align-items: center !important;
             height: auto !important;
@@ -857,7 +984,8 @@ def render(*, force_refresh: bool = False) -> None:
             margin: 0 !important;
             padding: 0 !important;
         }
-        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] button {
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] button,
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stDownloadButton"] button {
             display: inline-flex !important;
             align-items: center !important;
             justify-content: center !important;
@@ -869,12 +997,16 @@ def render(*, force_refresh: bool = False) -> None:
             line-height: 1 !important;
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] button div,
-        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] button span {
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] button span,
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stDownloadButton"] button div,
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stDownloadButton"] button span {
             min-height: 0 !important;
             line-height: 1 !important;
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] [data-testid="stMarkdownContainer"],
-        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] p {
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"] p,
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stDownloadButton"] [data-testid="stMarkdownContainer"],
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stDownloadButton"] p {
             display: flex !important;
             align-items: center !important;
             justify-content: center !important;
@@ -932,7 +1064,7 @@ def render(*, force_refresh: bool = False) -> None:
                 opened=staff_opened,
                 generation=staff_generation,
             )
-    _render_org_chart(rows, staff)
+    _render_org_chart(rows, staff, year=int(selected_year))
     _render_chat(
         rows,
         messages_key="tree_messages",
