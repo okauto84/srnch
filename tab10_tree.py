@@ -868,7 +868,7 @@ def _render_org_chart(rows: list[dict], staff: list[dict], *, year: int) -> None
         st.markdown('<p class="tree-section-label tree-section-next">조직도</p>', unsafe_allow_html=True)
     with download_col:
         st.download_button(
-            "내려받기",
+            "엑셀",
             data=_org_chart_xlsx(rows, staff),
             file_name=f"조직도_{year}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -876,7 +876,7 @@ def _render_org_chart(rows: list[dict], staff: list[dict], *, year: int) -> None
         )
     with students_col:
         st.download_button(
-            "학생 포함 내려받기",
+            "엑셀(학생포함)",
             data=_org_chart_xlsx(rows, staff, students=True),
             file_name=f"조직도(학생포함)_{year}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -885,12 +885,12 @@ def _render_org_chart(rows: list[dict], staff: list[dict], *, year: int) -> None
     with option_col:
         names_option = st.radio(
             "학생 이름",
-            options=["학생 이름 보이기", "학생 이름 안보이기"],
-            key="tree_org_names",
+            options=["학생(O)", "학생(X)"],
+            key="tree_org_names_short",
             horizontal=True,
             label_visibility="collapsed",
         )
-    show_names = names_option == "학생 이름 보이기"
+    show_names = names_option == "학생(O)"
     dept_nodes = _org_dept_nodes(rows, show_names=show_names)
     dept = _org_node("부서", f"{len(rows)}명", children=dept_nodes or None)
     staff_node = _org_node("운영단", f"{len(staff)}명", children=_org_staff_nodes(staff) or None)
