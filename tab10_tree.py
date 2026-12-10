@@ -371,19 +371,36 @@ def _org_class_html(klass: int, members: list[dict], *, show_names: bool) -> str
     return f'<div class="org-class">{box}</div>'
 
 
+def _lead_groups(classes: dict[int, list[dict]]) -> list[tuple[int | None, list[int]]]:
+    """팀장 반부터 다음 팀장 반 전까지를 하위 반으로 묶는다. 첫 팀장 반 앞의 반은 머리 없이 둔다."""
+    groups: list[tuple[int | None, list[int]]] = []
+    for klass in sorted(classes):
+        if _class_has_lead(classes[klass]):
+            groups.append((klass, []))
+        elif groups:
+            groups[-1][1].append(klass)
+        else:
+            groups.append((None, [klass]))
+    return groups
+
+
 def _org_grade_node(grade: int, classes: dict[int, list[dict]], *, show_names: bool) -> str:
-    """학년 칸 아래 반을 한 줄에 최대 3개씩 놓는다."""
+    """학년 칸 아래 팀장 반을 가지로 두고, 하위 반은 팀장 반 아래 세로로 나열한다."""
     count = sum(len(members) for members in classes.values())
-    cells = "".join(
-        _org_class_html(klass, classes[klass], show_names=show_names) for klass in sorted(classes)
-    )
-    columns = min(len(classes), 3)
+    items: list[str] = []
+    for head, subs in _lead_groups(classes):
+        stack = "".join(
+            f'<div class="org-stack-item">{_org_class_html(klass, classes[klass], show_names=show_names)}</div>'
+            for klass in subs
+        )
+        head_html = "" if head is None else _org_class_html(head, classes[head], show_names=show_names)
+        stack_html = f'<div class="org-stack">{stack}</div>' if stack else ""
+        items.append(f"<li>{head_html}{stack_html}</li>")
     box = (
         f'<div class="org-box"><span class="org-label">{grade}학년</span>'
         f'<span class="org-sub">{count}명</span></div>'
     )
-    grid = f'<div class="org-class-grid" style="grid-template-columns: repeat({columns}, auto);">{cells}</div>'
-    return f'<li>{box}<div class="org-class-wrap">{grid}</div></li>'
+    return f'<li>{box}<ul>{"".join(items)}</ul></li>'
 
 
 def _class_has_lead(rows: list[dict]) -> bool:
@@ -575,26 +592,6 @@ _ORG_CHART_CSS = """
 }
 .org-box .org-label { font-weight: 700; }
 .org-box .org-sub { font-size: 0.72rem; opacity: 0.9; }
-.org-class-wrap {
-    position: relative;
-    padding-top: 18px;
-}
-.org-class-wrap::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 50%;
-    height: 18px;
-    border-left: 2px solid #4a7fd4;
-}
-.org-class-grid {
-    display: grid;
-    gap: 10px 8px;
-    align-items: start;
-    padding: 8px;
-    border: 2px solid #4a7fd4;
-    border-radius: 6px;
-}
 .org-class {
     display: flex;
     flex-direction: column;
