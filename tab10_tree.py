@@ -449,21 +449,21 @@ def _org_dept_nodes(rows: list[dict], *, show_names: bool) -> list[str]:
     return nodes
 
 
-def _org_names_box(names: list[str]) -> str:
-    """이름을 파란 칸 아래 흰 상자에 한 줄씩 둔다."""
+def _org_names_box(names: list[str], name_lines: int) -> str:
+    """이름을 파란 칸 아래 흰 상자에 한 줄씩 두고, name_lines 줄 높이로 맞춘다."""
     if not names:
         return ""
     lines = "".join(f'<span class="org-student">{html.escape(name)}</span>' for name in names)
-    return f'<div class="org-names">{lines}</div>'
+    return f'<div class="org-names org-names-fixed" style="--name-lines: {name_lines};">{lines}</div>'
 
 
-def _org_staff_unit(label: str, sub: str, names: list[str]) -> str:
+def _org_staff_unit(label: str, sub: str, names: list[str], *, name_lines: int) -> str:
     """부·팀 파란 칸 아래에 이름 상자를 붙인다."""
     box = (
         f'<div class="org-box"><span class="org-label">{html.escape(label)}</span>'
         f'<span class="org-sub">{html.escape(sub)}</span></div>'
     )
-    return f'<div class="org-staff-unit">{box}{_org_names_box(names)}</div>'
+    return f'<div class="org-staff-unit">{box}{_org_names_box(names, name_lines)}</div>'
 
 
 def _staff_org_name(row: dict) -> str:
@@ -501,20 +501,33 @@ def _org_staff_nodes(staff: list[dict]) -> list[str]:
     for row in staff:
         kind = str(row.get("member_type1") or "").strip() or "미지정"
         grouped.setdefault(kind, []).append(row)
-    nodes: list[str] = []
-    for kind in sorted(grouped, key=_staff_sort_key):
+    split: dict[str, dict[str, list[dict]]] = {}
+    for kind, people in grouped.items():
         subgroups: dict[str, list[dict]] = {}
-        for person in grouped[kind]:
+        for person in people:
             type2 = str(person.get("member_type2") or "").strip()
             subgroups.setdefault(type2, []).append(person)
+        split[kind] = subgroups
+    name_lines = max(
+        (len(people) for subgroups in split.values() for people in subgroups.values()),
+        default=1,
+    )
+    nodes: list[str] = []
+    for kind in sorted(grouped, key=_staff_sort_key):
+        subgroups = split[kind]
         if set(subgroups) == {""}:
-            unit = _org_staff_unit(kind, f"{len(grouped[kind])}명", _staff_org_names(subgroups[""]))
+            unit = _org_staff_unit(
+                kind,
+                f"{len(grouped[kind])}명",
+                _staff_org_names(subgroups[""]),
+                name_lines=name_lines,
+            )
             nodes.append(f"<li>{unit}</li>")
             continue
         leaves = []
         for type2 in sorted(subgroups, key=_staff_type2_key):
             names = _staff_org_names(subgroups[type2])
-            team = _org_staff_unit(type2 or "기타", f"{len(names)}명", names)
+            team = _org_staff_unit(type2 or "기타", f"{len(names)}명", names, name_lines=name_lines)
             leaves.append(f'<div class="org-stack-item">{team}</div>')
         box = (
             f'<div class="org-box"><span class="org-label">{html.escape(kind)}</span>'
@@ -665,6 +678,7 @@ _ORG_CHART_CSS = """
     align-self: stretch;
     box-sizing: border-box;
 }
+.org-staff-unit .org-box { min-width: 5.5rem; }
 .org-student { white-space: nowrap; }
 .org-student.org-male { color: #1565c0; }
 .org-student.org-female { color: #e23d84; }
