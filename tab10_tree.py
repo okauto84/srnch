@@ -415,6 +415,23 @@ def _org_dept_nodes(rows: list[dict], *, show_names: bool) -> list[str]:
     return nodes
 
 
+def _org_names_box(names: list[str]) -> str:
+    """이름을 파란 칸 아래 흰 상자에 한 줄씩 둔다."""
+    if not names:
+        return ""
+    lines = "".join(f'<span class="org-student">{html.escape(name)}</span>' for name in names)
+    return f'<div class="org-names">{lines}</div>'
+
+
+def _org_staff_unit(label: str, sub: str, names: list[str]) -> str:
+    """부·팀 파란 칸 아래에 이름 상자를 붙인다."""
+    box = (
+        f'<div class="org-box"><span class="org-label">{html.escape(label)}</span>'
+        f'<span class="org-sub">{html.escape(sub)}</span></div>'
+    )
+    return f'<div class="org-staff-unit">{box}{_org_names_box(names)}</div>'
+
+
 def _org_staff_nodes(staff: list[dict]) -> list[str]:
     grouped: dict[str, list[dict]] = {}
     for row in staff:
@@ -428,25 +445,20 @@ def _org_staff_nodes(staff: list[dict]) -> list[str]:
             name = str(person.get("teacher_name") or "").strip() or "(이름 없음)"
             subgroups.setdefault(type2, []).append(name)
         if set(subgroups) == {""}:
-            leaves = [_org_stack_box(name, []) for name in sorted(subgroups[""])]
-        else:
-            leaves = [
-                _org_stack_box(type2 or "기타", sorted(subgroups[type2]))
-                for type2 in sorted(subgroups, key=lambda value: (value == "", value))
-            ]
+            unit = _org_staff_unit(kind, f"{len(grouped[kind])}명", sorted(subgroups[""]))
+            nodes.append(f"<li>{unit}</li>")
+            continue
+        leaves = []
+        for type2 in sorted(subgroups, key=lambda value: (value == "", value)):
+            names = sorted(subgroups[type2])
+            team = _org_staff_unit(type2 or "기타", f"{len(names)}명", names)
+            leaves.append(f'<div class="org-stack-item">{team}</div>')
         box = (
             f'<div class="org-box"><span class="org-label">{html.escape(kind)}</span>'
             f'<span class="org-sub">{len(grouped[kind])}명</span></div>'
         )
         nodes.append(f'<li>{box}<div class="org-stack">{"".join(leaves)}</div></li>')
     return nodes
-
-
-def _org_stack_box(label: str, names: list[str]) -> str:
-    """운영단 팀 아래에 세로로 쌓는 칸."""
-    lines = [f'<span class="org-label">{html.escape(label)}</span>']
-    lines.extend(f'<span class="org-sub">{html.escape(name)}</span>' for name in names)
-    return f'<div class="org-stack-item"><div class="org-box">{"".join(lines)}</div></div>'
 
 
 _ORG_CHART_CSS = """
@@ -577,19 +589,28 @@ _ORG_CHART_CSS = """
     position: relative;
     display: flex;
     justify-content: center;
-    padding-top: 12px;
+    padding-top: 18px;
 }
-.org-stack-item:first-child { padding-top: 18px; }
 .org-stack-item::before {
     content: "";
     position: absolute;
     top: 0;
     left: 50%;
-    height: 100%;
+    height: 18px;
     border-left: 2px solid #4a7fd4;
     z-index: 0;
 }
 .org-stack-item .org-box { position: relative; z-index: 1; }
+.org-staff-unit {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: stretch;
+}
+.org-staff-unit .org-box,
+.org-staff-unit .org-names {
+    align-self: stretch;
+    box-sizing: border-box;
+}
 .org-student { white-space: nowrap; }
 .org-student.org-male { color: #1565c0; }
 .org-student.org-female { color: #e23d84; }
