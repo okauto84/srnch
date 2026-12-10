@@ -595,6 +595,9 @@ def _dept_excel_groups(classes: dict[int, list[dict]]) -> list[list[tuple[str, s
     return groups
 
 
+_ORG_PASTORS = (("교장", "오정호 담임목사"), ("지도", "김희정 전도사"))
+
+
 def _org_chart_xlsx(rows: list[dict], staff: list[dict], *, students: bool = False) -> bytes:
     """조직도를 출력 양식 엑셀로 만든다. 운영단은 유형1별 1부·2부 열, 부서는 팀장 반별 반·담임 열이다.
 
@@ -641,16 +644,22 @@ def _org_chart_xlsx(rows: list[dict], staff: list[dict], *, students: bool = Fal
                 put(top + offset, col, value, strong=offset < strong_lines)
         return height
 
-    sheet.cell(row=1, column=1, value="■ 운영단").font = bold
+    sheet.cell(row=1, column=1, value="■ 교역자").font = bold
+    for row, (role, name) in enumerate(_ORG_PASTORS, start=2):
+        put(row, 1, role, strong=True)
+        put(row, 2, name, align=Alignment())
+    top = 2 + len(_ORG_PASTORS) + 1
+
+    sheet.cell(row=top, column=1, value="■ 운영단").font = bold
     staff_columns, lead_lines = _staff_excel_columns(staff)
     staff_lines: list[list[str]] = []
     for index, (kind, first, second) in enumerate(staff_columns):
         col = index * 2 + 1
-        header(2, col, col + 1, kind)
-        put(3, col, "1부", head=True)
-        put(3, col + 1, "2부", head=True)
+        header(top + 1, col, col + 1, kind)
+        put(top + 2, col, "1부", head=True)
+        put(top + 2, col + 1, "2부", head=True)
         staff_lines.extend([first, second])
-    top = 4 + body(4, staff_lines, strong_lines=lead_lines if students else 0) + 1
+    top += 3 + body(top + 3, staff_lines, strong_lines=lead_lines if students else 0) + 1
 
     sheet.cell(row=top, column=1, value="■ 부서").font = bold
     tree, _ = _group_rows(rows)
