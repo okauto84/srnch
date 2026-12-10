@@ -423,10 +423,10 @@ def _org_names_box(names: list[str]) -> str:
     return f'<div class="org-names">{lines}</div>'
 
 
-def _org_staff_unit(label: str, sub: str, names: list[str]) -> str:
+def _org_staff_unit(label: str, sub: str, names: list[str], *, css: str = "") -> str:
     """부·팀 파란 칸 아래에 이름 상자를 붙인다."""
     box = (
-        f'<div class="org-box"><span class="org-label">{html.escape(label)}</span>'
+        f'<div class="org-box {css}"><span class="org-label">{html.escape(label)}</span>'
         f'<span class="org-sub">{html.escape(sub)}</span></div>'
     )
     return f'<div class="org-staff-unit">{box}{_org_names_box(names)}</div>'
@@ -480,7 +480,8 @@ def _org_staff_nodes(staff: list[dict]) -> list[str]:
         leaves = []
         for type2 in sorted(subgroups, key=_staff_type2_key):
             names = _staff_org_names(subgroups[type2])
-            team = _org_staff_unit(type2 or "기타", f"{len(names)}명", names)
+            lead = "org-lead" if type2 == "팀장" else ""
+            team = _org_staff_unit(type2 or "기타", f"{len(names)}명", names, css=lead)
             leaves.append(f'<div class="org-stack-item">{team}</div>')
         box = (
             f'<div class="org-box"><span class="org-label">{html.escape(kind)}</span>'
@@ -559,6 +560,10 @@ _ORG_CHART_CSS = """
     white-space: nowrap;
 }
 .org-box.org-root { min-width: 7rem; font-size: 0.95rem; }
+.org-box.org-lead {
+    background: #5ddec8;
+    color: #0f3d36;
+}
 .org-box .org-label { font-weight: 700; }
 .org-box .org-sub { font-size: 0.72rem; opacity: 0.9; }
 .org-class-wrap {
