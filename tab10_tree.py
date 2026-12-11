@@ -361,12 +361,12 @@ def _org_student_html(row: dict) -> str:
 
 def _org_class_html(klass: int, members: list[dict], *, name_lines: int) -> str:
     """반 칸. 반 이름 아래 담임(인원)을 쓰고, name_lines가 있으면 그 줄 수 높이의 사각형에 학생 이름을 둔다."""
-    teachers = ", ".join(_class_teacher_names(members))
+    teachers = ", ".join(_class_teacher_labels(members))
     count = f"{teachers}({len(members)}명)" if teachers else f"{len(members)}명"
     lead = " org-lead" if _class_has_lead(members) else ""
     box = (
         f'<div class="org-box{lead}"><span class="org-label">{klass}반</span>'
-        f'<span class="org-sub">{html.escape(count)}</span></div>'
+        f'<span class="org-sub">{count}</span></div>'
     )
     if name_lines:
         names = "".join(_org_student_html(member) for member in members)
@@ -430,6 +430,27 @@ def _class_teacher_names(rows: list[dict]) -> list[str]:
             if name:
                 names.add(name)
     return sorted(names)
+
+
+def _class_teacher_labels(rows: list[dict]) -> list[str]:
+    """조직도 반 칸용 담임 이름. 유형2가 보조이면 이름 뒤에 윗첨자 *를 붙인다."""
+    assistant: dict[str, bool] = {}
+    for row in rows:
+        for teacher in row.get("teachers") or []:
+            name = str(teacher.get("teacher_name") or "").strip()
+            if not name:
+                continue
+            is_assistant = str(teacher.get("member_type2") or "").strip() == "보조"
+            assistant[name] = assistant.get(name, False) or is_assistant
+    if not assistant:
+        return [html.escape(name) for name in _class_teacher_names(rows)]
+    labels: list[str] = []
+    for name in sorted(assistant):
+        text = html.escape(name)
+        if assistant[name]:
+            text += "<sup>*</sup>"
+        labels.append(text)
+    return labels
 
 
 def _org_dept_nodes(rows: list[dict], *, show_names: bool) -> list[str]:
@@ -785,6 +806,7 @@ _ORG_CHART_CSS = """
 }
 .org-box .org-label { font-weight: 700; }
 .org-box .org-sub { font-size: 0.72rem; opacity: 0.9; }
+.org-box .org-sub sup { font-size: 0.75em; line-height: 0; }
 .org-class {
     display: flex;
     flex-direction: column;
