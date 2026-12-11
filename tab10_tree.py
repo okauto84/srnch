@@ -317,7 +317,7 @@ def _render_staff(rows: list[dict], *, year: int, opened: bool, generation: int)
             ),
         )
         with st.expander(
-            f"{kind} · {len(people)}명",
+            f"{kind} · ({len(people)}명)",
             expanded=opened,
             key=f"tree_staff_{year}_{generation}_{index}",
         ):
@@ -332,7 +332,7 @@ def _render_staff(rows: list[dict], *, year: int, opened: bool, generation: int)
             for sub_index, type2 in enumerate(sorted(subgroups, key=lambda value: (value == "", value))):
                 members = subgroups[type2]
                 with st.expander(
-                    f"{type2 or '기타'} · {len(members)}명",
+                    f"{type2 or '기타'} · ({len(members)}명)",
                     expanded=opened,
                     key=f"tree_staff_{year}_{generation}_{index}_{sub_index}",
                 ):
