@@ -113,11 +113,16 @@ def _group_rows(rows: list[dict]) -> tuple[dict, list[dict]]:
     return tree, loose
 
 
+_ASSISTANT_MARK = "[*](#org-assistant)"
+
+
 def _teacher_label(teacher: dict) -> str:
-    """담임 이름 옆에 연락처가 있으면 붙인다."""
+    """담임 이름 옆에 연락처가 있으면 붙인다. 유형2가 보조이면 이름 뒤에 윗첨자 *를 둔다."""
     name = str(teacher.get("teacher_name") or "").strip()
     if not name:
         return ""
+    if str(teacher.get("member_type2") or "").strip() == "보조":
+        name = f"{name}{_ASSISTANT_MARK}"
     phone = str(teacher.get("phone") or "").strip()
     if phone:
         return f"{name} · {phone}"
@@ -134,7 +139,9 @@ def _class_teachers(rows: list[dict]) -> list[str]:
                 continue
             name = str(teacher.get("teacher_name") or "").strip()
             phone = str(teacher.get("phone") or "").strip()
-            found[(name, phone)] = label
+            key = (name, phone)
+            if key not in found or (_ASSISTANT_MARK in label and _ASSISTANT_MARK not in found[key]):
+                found[key] = label
     if found:
         return [found[key] for key in sorted(found)]
     names: list[str] = []
@@ -997,6 +1004,14 @@ def render(*, force_refresh: bool = False) -> None:
         }
         p.tree-member {
             margin: 0 0 0.35rem;
+        }
+        [data-testid="stExpander"] a[href$="#org-assistant"] {
+            color: inherit !important;
+            font-size: 0.65em;
+            line-height: 0;
+            vertical-align: super;
+            text-decoration: none !important;
+            pointer-events: none;
         }
         p.tree-member-male { color: #1565c0 !important; }
         p.tree-member-female { color: #e23d84 !important; }
