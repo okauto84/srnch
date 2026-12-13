@@ -11,8 +11,11 @@ from urllib.parse import quote
 import streamlit as st
 from openpyxl import Workbook
 from openpyxl.drawing.image import Image as XLImage
+from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, OneCellAnchor
+from openpyxl.drawing.xdr import XDRPositiveSize2D
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
+from openpyxl.utils.units import pixels_to_EMU
 from PIL import Image as PILImage
 from PIL import ImageOps
 from supabase import create_client
@@ -1103,8 +1106,15 @@ def _excel_jpeg(path: str, mtime_ns: int) -> bytes:
         return buffer.getvalue()
 
 
-def _excel_picture(name: str, width: int, height: int, buffers: list[BytesIO]) -> XLImage | None:
-    path = _choose_photo([Path(file_name) for file_name in _photo_paths("teacher")], name)
+def _excel_picture(
+    name: str,
+    width: int,
+    height: int,
+    buffers: list[BytesIO],
+    *,
+    kind: str = "teacher",
+) -> XLImage | None:
+    path = _choose_photo([Path(file_name) for file_name in _photo_paths(kind)], name)
     if path is None or not path.is_file():
         return None
     try:
@@ -1118,6 +1128,37 @@ def _excel_picture(name: str, width: int, height: int, buffers: list[BytesIO]) -
     return picture
 
 
+def _excel_add(
+    sheet,
+    row: int,
+    col: int,
+    name: str,
+    buffers: list[BytesIO],
+    *,
+    kind: str = "teacher",
+    width: int = 40,
+    height: int = 46,
+    dx: int = 0,
+) -> None:
+    """칸에 사진을 붙인다. dx는 같은 칸에 여러 장을 가로로 놓을 때 쓴다."""
+    picture = _excel_picture(name, width, height, buffers, kind=kind)
+    if picture is None:
+        return
+    if dx:
+        picture.anchor = OneCellAnchor(
+            _from=AnchorMarker(
+                col=col - 1,
+                colOff=pixels_to_EMU(dx),
+                row=row - 1,
+                rowOff=0,
+            ),
+            ext=XDRPositiveSize2D(pixels_to_EMU(width), pixels_to_EMU(height)),
+        )
+        sheet.add_image(picture)
+        return
+    sheet.add_image(picture, f"{get_column_letter(col)}{row}")
+
+
 def _org_board_xlsx(
     rows: list[dict],
     staff: list[dict],
@@ -1125,8 +1166,9 @@ def _org_board_xlsx(
     homerooms: list[dict],
     assistants: list[dict] | None = None,
     year: int,
+    photos: bool = True,
 ) -> bytes:
-    """조직도 데이터 양식. 위는 이름과 전화번호, 아래는 같은 사람의 사진과 이름이다."""
+    """조직도 데이터 양식. 위는 이름과 전화번호, 사진은 photos일 때만 넣는다."""
     book = Workbook()
     sheet = book.active
     sheet.title = "조직도"
@@ -1200,7 +1242,7 @@ def _org_board_xlsx(
         paint(4, col, "", font_name, "m", "", "", "")
         paint(4, col + 1, "", font_name, "", "m", "", "")
         merge(4, col, col + 1)
-        sheet.row_dimensions[4].height = 51
+        sheet.row_dimensions[4].height = 51 if photos else 16
         phone_text = _excel_phone(phone, full=True)
         if phone_text:
             paint(5, col, name, font_name, "m", "", "", "")
@@ -1215,9 +1257,10 @@ def _org_board_xlsx(
             paint(6, col, "", font_name, "m", "", "", "m")
             paint(6, col + 1, "", font_name, "", "m", "", "m")
             sheet.merge_cells(start_row=5, start_column=col, end_row=6, end_column=col + 1)
-        picture = _excel_picture(photo_name, 100, 64, buffers) if photo_name else None
-        if picture is not None:
-            sheet.add_image(picture, f"{get_column_letter(col)}4")
+        if photos and photo_name:
+            picture = _excel_picture(photo_name, 100, 64, buffers)
+            if picture is not None:
+                sheet.add_image(picture, f"{get_column_letter(col)}4")
 
     header = 8
     places: list[tuple[int, list[tuple[str, str, str]]]] = []
@@ -1286,34 +1329,35 @@ def _org_board_xlsx(
         for index in range(1, depth):
             draw_contact(index)
     contact_end = contact_rows(depth - 1)[1] if depth else header + 1
-    photo_header = contact_end + 3
+    last_row = contact_end
+    if photos:
+        photo_header = contact_end + 3
+        paint_band(photo_header)
 
-    paint_band(photo_header)
+        def photo_rows(index: int) -> tuple[int, int]:
+            if index == 0:
+                return photo_header + 2, photo_header + 3
+            return photo_header + 5 + (index - 1) * 2, photo_header + 6 + (index - 1) * 2
 
-    def photo_rows(index: int) -> tuple[int, int]:
-        if index == 0:
-            return photo_header + 2, photo_header + 3
-        return photo_header + 5 + (index - 1) * 2, photo_header + 6 + (index - 1) * 2
-
-    last_row = photo_header + 1
-    for index in range(depth):
-        photo_row, name_row = photo_rows(index)
-        sheet.row_dimensions[photo_row].height = 51
-        for place, people in places:
-            if index >= len(people):
-                if index == 0:
-                    top, bottom = card_edges(index, 0)
-                    paint(photo_row, place, "", font_name, "m", "m", top, "")
-                    paint(name_row, place, "", font_name, "m", "m", "", bottom)
-                continue
-            top, bottom = card_edges(index, len(people))
-            label, _phone, photo_name = people[index]
-            paint(photo_row, place, "", font_name, "m", "m", top, "")
-            paint(name_row, place, label, font_name, "m", "m", "", bottom)
-            picture = _excel_picture(photo_name, 46, 60, buffers)
-            if picture is not None:
-                sheet.add_image(picture, f"{get_column_letter(place)}{photo_row}")
-        last_row = name_row
+        last_row = photo_header + 1
+        for index in range(depth):
+            photo_row, name_row = photo_rows(index)
+            sheet.row_dimensions[photo_row].height = 51
+            for place, people in places:
+                if index >= len(people):
+                    if index == 0:
+                        top, bottom = card_edges(index, 0)
+                        paint(photo_row, place, "", font_name, "m", "m", top, "")
+                        paint(name_row, place, "", font_name, "m", "m", "", bottom)
+                    continue
+                top, bottom = card_edges(index, len(people))
+                label, _phone, photo_name = people[index]
+                paint(photo_row, place, "", font_name, "m", "m", top, "")
+                paint(name_row, place, label, font_name, "m", "m", "", bottom)
+                picture = _excel_picture(photo_name, 46, 60, buffers)
+                if picture is not None:
+                    sheet.add_image(picture, f"{get_column_letter(place)}{photo_row}")
+            last_row = name_row
 
     sheet.column_dimensions["A"].width = 3.1
     for col in range(first, last + 1):
@@ -1345,6 +1389,7 @@ def _org_chart_xlsx(
     students: bool = False,
     year: int | None = None,
     assistants: list[dict] | None = None,
+    photos: bool = True,
 ) -> bytes:
     """조직도 엑셀. 기본은 반편성 양식이고, students면 학생 이름이 있는 기존 양식이다."""
     if not students:
@@ -1354,6 +1399,7 @@ def _org_chart_xlsx(
             homerooms=homerooms,
             assistants=assistants,
             year=int(year or DEFAULT_YEAR),
+            photos=photos,
         )
     book = Workbook()
     sheet = book.active
@@ -1396,10 +1442,34 @@ def _org_chart_xlsx(
                 put(top + offset, col, value, strong=offset < strong_lines)
         return height
 
+    buffers: list[BytesIO] = []
+
+    def write_names(origin: int, columns: list[list[str]], *, strong_lines: int = 0) -> int:
+        """이름 줄. photos면 각 이름 위에 사진 줄을 둔다."""
+        height = max((len(lines) for lines in columns), default=0)
+        row = origin
+        for offset in range(height):
+            if photos:
+                sheet.row_dimensions[row].height = 50
+                for col_index, lines in enumerate(columns, start=1):
+                    put(row, col_index, "")
+                    value = lines[offset] if offset < len(lines) else ""
+                    if value:
+                        _excel_add(sheet, row, col_index, value, buffers)
+                row += 1
+            for col_index, lines in enumerate(columns, start=1):
+                value = lines[offset] if offset < len(lines) else ""
+                put(row, col_index, value, strong=offset < strong_lines)
+            row += 1
+        return row - origin
+
     sheet.cell(row=1, column=1, value="■ 교역자").font = bold
     for row, (role, name) in enumerate(_ORG_PASTORS, start=2):
         put(row, 1, role, strong=True)
         put(row, 2, name, align=Alignment())
+        if photos:
+            sheet.row_dimensions[row].height = 50
+            _excel_add(sheet, row, 3, name.split()[0], buffers)
     top = 2 + len(_ORG_PASTORS) + 1
 
     sheet.cell(row=top, column=1, value="■ 운영단").font = bold
@@ -1411,7 +1481,7 @@ def _org_chart_xlsx(
         put(top + 2, col, "1부", head=True)
         put(top + 2, col + 1, "2부", head=True)
         staff_lines.extend([first, second])
-    top += 3 + body(top + 3, staff_lines, strong_lines=lead_lines if students else 0) + 1
+    top += 3 + write_names(top + 3, staff_lines, strong_lines=lead_lines) + 1
 
     sheet.cell(row=top, column=1, value="■ 부서").font = bold
     tree, _ = _group_rows(rows, homerooms)
@@ -1437,22 +1507,50 @@ def _org_chart_xlsx(
         row = top + 3
         levels = max((len(group) for group in dept_groups), default=0)
         for level in range(levels):
-            height = 1 + max(len(group[level][2]) for group in dept_groups if level < len(group))
+            member_count = max(
+                (len(group[level][2]) for group in dept_groups if level < len(group)),
+                default=0,
+            )
+            step = 2 if photos else 1
+            height = (1 + member_count) * step
+            name_offset = 1 if photos else 0
             for index, group in enumerate(dept_groups):
                 col = index * 2 + 1
                 for offset in range(height):
-                    put(row + offset, col, "", strong=offset == 0)
-                    put(row + offset, col + 1, "", strong=offset == 0)
+                    put(row + offset, col, "", strong=offset == name_offset)
+                    put(row + offset, col + 1, "", strong=offset == name_offset)
                 if level >= len(group):
                     continue
                 klass, teachers, members = group[level]
-                put(row, col, klass, strong=True)
-                put(row, col + 1, teachers, strong=True)
+                cursor = 0
+                if photos:
+                    sheet.row_dimensions[row + cursor].height = 50
+                    for nth, teacher_name in enumerate(
+                        part.strip() for part in teachers.split(", ") if part.strip()
+                    ):
+                        _excel_add(sheet, row + cursor, col + 1, teacher_name, buffers, dx=nth * 48)
+                    cursor += 1
+                put(row + cursor, col, klass, strong=True)
+                put(row + cursor, col + 1, teachers, strong=True)
+                cursor += 1
                 for number, member in enumerate(members, start=1):
                     name = str(member.get("name") or "").strip()
                     mark = str(member.get("name_distinct") or "").strip()
-                    put(row + number, col, number, align=right)
-                    put(row + number, col + 1, f"{name}{mark}" or "(이름 없음)")
+                    if photos:
+                        sheet.row_dimensions[row + cursor].height = 50
+                        if name:
+                            _excel_add(
+                                sheet,
+                                row + cursor,
+                                col + 1,
+                                name,
+                                buffers,
+                                kind="student",
+                            )
+                        cursor += 1
+                    put(row + cursor, col, number, align=right)
+                    put(row + cursor, col + 1, f"{name}{mark}" or "(이름 없음)")
+                    cursor += 1
             row += height
 
     buffer = BytesIO()
@@ -1662,16 +1760,27 @@ def _render_org_chart(
     st.markdown(_ORG_CHART_CSS, unsafe_allow_html=True)
     if "tree_org_photos" not in st.session_state:
         st.session_state["tree_org_photos"] = True
-    title_col, download_col, students_col, radio_col, _option_pad = st.columns(
-        [1, 1, 1.3, 2.4, 4],
-        vertical_alignment="top",
+    photos_on = bool(st.session_state["tree_org_photos"])
+    title_col, download_col, students_col, photo_col, radio_col, _option_pad = st.columns(
+        [1, 1, 1.4, 1, 2.6, 3],
+        vertical_alignment="center",
     )
     with title_col:
-        st.markdown('<p class="tree-section-label tree-section-next">조직도</p>', unsafe_allow_html=True)
+        st.markdown(
+            '<p class="tree-section-label tree-section-next org-toolbar">조직도</p>',
+            unsafe_allow_html=True,
+        )
     with download_col:
         st.download_button(
             "엑셀",
-            data=_org_chart_xlsx(rows, staff, homerooms=homerooms, assistants=assistants, year=year),
+            data=_org_chart_xlsx(
+                rows,
+                staff,
+                homerooms=homerooms,
+                assistants=assistants,
+                year=year,
+                photos=photos_on,
+            ),
             file_name=f"조직도_{year}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="tree_org_download",
@@ -1679,11 +1788,19 @@ def _render_org_chart(
     with students_col:
         st.download_button(
             "엑셀(학생포함)",
-            data=_org_chart_xlsx(rows, staff, homerooms=homerooms, students=True),
+            data=_org_chart_xlsx(
+                rows,
+                staff,
+                homerooms=homerooms,
+                students=True,
+                photos=photos_on,
+            ),
             file_name=f"조직도(학생포함)_{year}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="tree_org_download_students",
         )
+    with photo_col:
+        st.checkbox("사진", key="tree_org_photos")
     with radio_col:
         names_option = st.radio(
             "학생 이름",
@@ -1692,7 +1809,6 @@ def _render_org_chart(
             horizontal=True,
             label_visibility="collapsed",
         )
-        st.checkbox("사진", key="tree_org_photos")
     show_names = names_option == "학생(O)"
     dept_nodes = _org_dept_nodes(
         rows,
@@ -1815,51 +1931,6 @@ def render(*, force_refresh: bool = False) -> None:
         [data-testid="stElementContainer"]:has(.tree-section-label) {
             margin-bottom: 0 !important;
         }
-        [data-testid="stHorizontalBlock"]:has(.tree-section-label):has([data-testid="stRadio"]) {
-            align-items: flex-start !important;
-        }
-        [data-testid="stHorizontalBlock"]:has(.tree-section-label):has([data-testid="stRadio"]) > [data-testid="stColumn"] {
-            align-self: flex-start !important;
-            align-items: center !important;
-            height: 2.5rem !important;
-        }
-        [data-testid="stHorizontalBlock"]:has(.tree-section-label):has([data-testid="stRadio"]) > [data-testid="stColumn"]:has([data-testid="stRadio"]) {
-            align-items: flex-start !important;
-            height: auto !important;
-        }
-        [data-testid="stHorizontalBlock"]:has(.tree-section-label):has([data-testid="stRadio"]) > [data-testid="stColumn"]:not(:has([data-testid="stRadio"])) [data-testid="stVerticalBlock"] {
-            height: 2.5rem !important;
-            justify-content: center !important;
-            align-items: flex-start !important;
-        }
-        [data-testid="stHorizontalBlock"]:has(.tree-section-label):has([data-testid="stRadio"]) .tree-section-label {
-            display: flex !important;
-            align-items: center !important;
-            height: 2.5rem !important;
-            line-height: 1 !important;
-        }
-        [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"]:has([data-testid="stRadio"]) [data-testid="stVerticalBlock"] {
-            flex-direction: column !important;
-            align-items: flex-start !important;
-            justify-content: flex-start !important;
-            gap: 0.1rem !important;
-        }
-        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stRadio"] {
-            display: flex !important;
-            align-items: center !important;
-            height: 2.5rem !important;
-            min-height: 2.5rem !important;
-            margin: 0 !important;
-            padding: 0 !important;
-        }
-        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stRadio"] [data-testid="stWidgetLabel"] {
-            display: none !important;
-        }
-        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stRadio"] [role="radiogroup"] {
-            align-items: center !important;
-            min-height: 0 !important;
-            gap: 0.65rem !important;
-        }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) {
             align-items: center !important;
             flex-wrap: nowrap !important;
@@ -1919,13 +1990,6 @@ def render(*, force_refresh: bool = False) -> None:
             gap: 0 !important;
             height: auto !important;
         }
-        [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"]:has([data-testid="stRadio"]) [data-testid="stVerticalBlock"] {
-            flex-direction: column !important;
-            align-items: flex-start !important;
-            justify-content: flex-start !important;
-            gap: 0.15rem !important;
-            height: auto !important;
-        }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stElementContainer"],
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stButton"],
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stDownloadButton"] {
@@ -1975,6 +2039,79 @@ def render(*, force_refresh: bool = False) -> None:
             font-size: 0.78rem !important;
             font-weight: 700;
             line-height: 1 !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-toolbar) {
+            display: grid !important;
+            grid-template-columns: max-content max-content max-content 1fr !important;
+            grid-template-rows: auto auto !important;
+            align-items: center !important;
+            justify-content: start !important;
+            column-gap: 1.35rem !important;
+            row-gap: 0.35rem !important;
+            width: 100% !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-toolbar) > [data-testid="stColumn"] {
+            width: auto !important;
+            min-width: 0 !important;
+            max-width: none !important;
+            height: auto !important;
+            flex: none !important;
+            align-self: center !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-toolbar) > [data-testid="stColumn"]:nth-child(1) {
+            grid-column: 1;
+            grid-row: 1;
+            width: auto !important;
+            flex-basis: auto !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-toolbar) > [data-testid="stColumn"]:nth-child(2) {
+            grid-column: 2;
+            grid-row: 1;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-toolbar) > [data-testid="stColumn"]:nth-child(3) {
+            grid-column: 3;
+            grid-row: 1;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-toolbar) > [data-testid="stColumn"]:nth-child(4) {
+            grid-column: 1;
+            grid-row: 2;
+            justify-content: flex-start !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-toolbar) > [data-testid="stColumn"]:nth-child(5) {
+            grid-column: 2 / 4;
+            grid-row: 2;
+            display: grid !important;
+            grid-template-columns: subgrid;
+            width: 100% !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-toolbar) > [data-testid="stColumn"]:nth-child(6) {
+            grid-column: 4;
+            grid-row: 1 / span 2;
+            flex: none !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-toolbar) > [data-testid="stColumn"]:nth-child(5) [data-testid="stVerticalBlock"],
+        [data-testid="stHorizontalBlock"]:has(.org-toolbar) > [data-testid="stColumn"]:nth-child(5) [data-testid="stElementContainer"],
+        [data-testid="stHorizontalBlock"]:has(.org-toolbar) > [data-testid="stColumn"]:nth-child(5) [data-testid="stRadio"],
+        [data-testid="stHorizontalBlock"]:has(.org-toolbar) > [data-testid="stColumn"]:nth-child(5) [role="radiogroup"] {
+            display: grid !important;
+            grid-template-columns: subgrid;
+            grid-column: 1 / -1;
+            width: 100% !important;
+            min-width: 0 !important;
+            height: auto !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            gap: 0 !important;
+            align-items: center !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-toolbar) [data-testid="stRadio"] [data-testid="stWidgetLabel"] {
+            display: none !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-toolbar) [role="radiogroup"] > label {
+            justify-self: center;
+            width: max-content;
+            margin: 0 !important;
+            white-space: nowrap !important;
         }
         </style>
         """,
