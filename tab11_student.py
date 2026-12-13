@@ -546,6 +546,8 @@ def _org_spec(
         name = str(row.get("name") or "").strip()
         distinct = str(row.get("name_distinct") or "").strip()
         gender = str(row.get("gender") or "").strip()
+        level_raw = row.get("level")
+        level = "" if level_raw is None else str(level_raw).strip()
         label = f"{name}{distinct}"
         if not label:
             continue
@@ -557,6 +559,7 @@ def _org_spec(
             {
                 "id": member_id,
                 "label": label,
+                "level": level,
                 "gender": gender if gender in ("남", "여") else "",
                 "pair": pair,
                 "dept": dept,
@@ -588,6 +591,7 @@ def _org_spec(
         {
             "id": item["id"],
             "label": item["label"],
+            "level": item["level"],
             "gender": item["gender"],
             "dept": item["dept"],
             "grade": item["grade"],
@@ -623,7 +627,10 @@ def _org_spec(
 
 
 def _org_signature(year: int, spec: dict) -> str:
-    parts = [f"{item['id']}:{item['dept']}-{item['grade']}-{item['klass']}" for item in spec["members"]]
+    parts = [
+        f"{item['id']}:{item['dept']}-{item['grade']}-{item['klass']}:{item.get('level') or ''}"
+        for item in spec["members"]
+    ]
     teacher_parts = [
         f"{item['dept']}-{item['grade']}-{item['klass']}:{item['name']}"
         for item in spec.get("teachers") or []

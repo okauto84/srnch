@@ -209,6 +209,12 @@
       position: relative;
       top: -0.45em;
     }
+    .chip .level,
+    .ghost .level {
+      font-size: 0.72em;
+      font-weight: 500;
+      margin-left: 1px;
+    }
     .chip.male,
     .ghost.male { color: #1565c0; }
     .chip.female,
@@ -474,6 +480,13 @@
 
     function fillName(el, item) {
       el.replaceChildren(document.createTextNode(item.label || ""));
+      const level = String(item.level || "").trim();
+      if (level) {
+        const mark = document.createElement("span");
+        mark.className = "level";
+        mark.textContent = "(" + level + ")";
+        el.appendChild(mark);
+      }
       if (item.gender === "남" || item.gender === "여") {
         const mark = document.createElement("sup");
         mark.className = "sex";
@@ -596,6 +609,7 @@
         state.set(id, {
           id: Number(member.id),
           label: String(member.label || ""),
+          level: String(member.level || "").trim(),
           gender: member.gender === "남" || member.gender === "여" ? member.gender : "",
           dup: !!member.dup,
           dept: Number(member.dept),
