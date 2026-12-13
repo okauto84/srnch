@@ -28,7 +28,7 @@ _STAFF_TYPE_ORDER = [name for name in TEACHER_TYPE_OPTIONS if name != "담임"]
 _PHOTO_ROOT = Path(__file__).resolve().parent / "photo"
 _PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp"}
 _PHOTO_ALPHA_RE = re.compile(r"[A-Za-z]")
-_PHOTO_URL = "https://github.com/okauto84/srnch/blob/main/photo"
+_PHOTO_URL = "https://raw.githubusercontent.com/okauto84/srnch/main/photo"
 
 PRE_PROMPT = """# 역할
 저는 어린이를 교육하는 교사로써, 부서 학생 명단과 운영단 명단을 함께 보고 한국어로 답변하는 선생님.
@@ -483,11 +483,14 @@ def _photo_paths(kind: str) -> list[str]:
 
 
 def _photo_src(kind: str, name: str) -> str:
-    """한글 이름으로 고른 실제 파일명(알파벳·확장자 포함)의 GitHub 주소."""
+    """한글 이름으로 고른 실제 파일명(알파벳·확장자 포함)의 이미지 주소.
+
+    blob 페이지 주소는 그림이 아니라 HTML이라 칸만 생기고 사진이 깨진다.
+    """
     path = _choose_photo([Path(file_name) for file_name in _photo_paths(kind)], name)
     if path is None or not path.suffix:
         return ""
-    return f"{_PHOTO_URL}/{kind}/{quote(path.name)}?raw=true"
+    return f"{_PHOTO_URL}/{kind}/{quote(path.name)}"
 
 
 def _photo_html(kind: str, name: str) -> str:
@@ -1213,7 +1216,7 @@ def _render_org_chart(
     dept = _org_node("부서", f"{len(rows)}명", children=dept_nodes or None)
     staff_node = _org_node("운영단", f"{len(staff)}명", children=_org_staff_nodes(staff) or None)
     root = _org_node("전도사님", css="org-root", children=[dept, staff_node])
-    st.markdown(f'<div class="org-chart"><ul>{root}</ul></div>', unsafe_allow_html=True)
+    st.html(f'<div class="org-chart"><ul>{root}</ul></div>')
 
 
 def render(*, force_refresh: bool = False) -> None:
