@@ -21,6 +21,7 @@ GRID_COLUMNS = (
     ("teacher_name", "이름"),
     ("member_type1", "유형1"),
     ("member_type2", "유형2"),
+    ("member_type3", "유형3"),
     ("phone", "연락처"),
     ("address", "주소"),
 )
@@ -34,6 +35,7 @@ COLUMN_WIDTHS = {
     "이름": 110,
     "유형1": 80,
     "유형2": 100,
+    "유형3": 100,
     "연락처": 140,
     "주소": 280,
 }
@@ -216,6 +218,7 @@ def _teacher_payload(
     address: str,
     member_type1: str,
     member_type2: str,
+    member_type3: str,
 ) -> dict:
     key = _make_teacher_key(year, teacher_name, part, member_type1)
     return {
@@ -225,6 +228,7 @@ def _teacher_payload(
         "phone": phone or None,
         "address": address or None,
         "member_type2": _optional_text(member_type2),
+        "member_type3": _optional_text(member_type3),
     }
 
 
@@ -238,8 +242,9 @@ def _save_teacher(
     address: str,
     member_type1: str,
     member_type2: str,
+    member_type3: str,
 ) -> None:
-    """연도, 부, 학년, 반, 이름, 연락처, 유형1, 유형2, 주소를 srnch_teacher에 새로 저장한다."""
+    """연도, 부, 학년, 반, 이름, 연락처, 유형1~3, 주소를 srnch_teacher에 새로 저장한다."""
     today = _today()
     payload = _teacher_payload(
         year,
@@ -251,6 +256,7 @@ def _save_teacher(
         address,
         member_type1,
         member_type2,
+        member_type3,
     )
     payload["create_at"] = today
     payload["update_at"] = today
@@ -268,6 +274,7 @@ def _update_teacher(
     address: str,
     member_type1: str,
     member_type2: str,
+    member_type3: str,
 ) -> None:
     """선택한 행만, 기본 키 네 값으로 고친다. 키 자체는 바꾸지 않는다."""
     old_key = _as_teacher_key(edit_key)
@@ -280,6 +287,7 @@ def _update_teacher(
         "phone": phone or None,
         "address": address or None,
         "member_type2": _optional_text(member_type2),
+        "member_type3": _optional_text(member_type3),
         "update_at": _today(),
     }
 
@@ -305,7 +313,7 @@ def _fetch_teachers(year: int, _version: int) -> list[dict]:
     response = (
         _client()
         .table("srnch_teacher")
-        .select("year,part,grade,class,teacher_name,member_type1,member_type2,phone,address")
+        .select("year,part,grade,class,teacher_name,member_type1,member_type2,member_type3,phone,address")
         .eq("year", year)
         .order("part")
         .order("grade")
@@ -326,7 +334,7 @@ def _copy_teachers_to_next_year(source_year: int) -> tuple[int, int, int]:
     client = _client()
     source_rows = (
         client.table("srnch_teacher")
-        .select("part,grade,class,teacher_name,member_type1,member_type2,phone,address")
+        .select("part,grade,class,teacher_name,member_type1,member_type2,member_type3,phone,address")
         .eq("year", source_year)
         .execute()
     ).data or []
@@ -378,6 +386,7 @@ def _copy_teachers_to_next_year(source_year: int) -> tuple[int, int, int]:
                 "address": row.get("address"),
                 "member_type1": type1,
                 "member_type2": row.get("member_type2"),
+                "member_type3": row.get("member_type3"),
                 "create_at": today,
                 "update_at": today,
             }
@@ -457,6 +466,7 @@ def _handle_save(
     address_text: str,
     member_type1: str,
     member_type2: str,
+    member_type3: str,
 ) -> int | None:
     phone_text = phone_text.strip()
     address_text = address_text.strip()
@@ -491,6 +501,7 @@ def _handle_save(
                 address_text,
                 new_key["member_type1"],
                 member_type2,
+                member_type3,
             )
         else:
             if _teacher_exists(new_key):
@@ -509,6 +520,7 @@ def _handle_save(
                 address_text,
                 new_key["member_type1"],
                 member_type2,
+                member_type3,
             )
     except Exception as exc:  # noqa: BLE001
         _alert(f"저장하지 못했습니다: {exc}")
@@ -526,6 +538,7 @@ _INPUT_KEYS = (
     "teacher_input_name",
     "teacher_input_phone",
     "teacher_input_type2",
+    "teacher_input_type3",
     "teacher_input_address",
 )
 
@@ -709,6 +722,7 @@ def _apply_form_overrides() -> None:
     st.session_state["teacher_input_phone"] = fill["phone"]
     st.session_state["teacher_input_type"] = fill["member_type1"]
     st.session_state["teacher_input_type2"] = fill["member_type2"]
+    st.session_state["teacher_input_type3"] = fill["member_type3"]
     st.session_state["teacher_input_address"] = fill["address"]
     st.session_state["teacher_edit_key"] = _as_teacher_key(fill["key"])
 
@@ -753,6 +767,7 @@ def _queue_selected_row(rows: list[dict], selected: list[int]) -> None:
             else TEACHER_TYPE_OPTIONS[0]
         ),
         "member_type2": "" if row.get("member_type2") is None else str(row.get("member_type2")),
+        "member_type3": "" if row.get("member_type3") is None else str(row.get("member_type3")),
         "address": "" if row.get("address") is None else str(row.get("address")),
         "key": key,
     }
@@ -969,8 +984,18 @@ def render() -> None:
     )
     if st.session_state.get("teacher_input_type") not in TEACHER_TYPE_OPTIONS:
         st.session_state["teacher_input_type"] = TEACHER_TYPE_OPTIONS[0]
-    col_year, col_part, col_grade, col_class, col_name, col_phone, col_type, col_type2 = st.columns(
-        [0.9, 0.6, 0.6, 0.6, 1.1, 1.4, 1.0, 1.2], vertical_alignment="bottom"
+    (
+        col_year,
+        col_part,
+        col_grade,
+        col_class,
+        col_name,
+        col_phone,
+        col_type,
+        col_type2,
+        col_type3,
+    ) = st.columns(
+        [0.9, 0.6, 0.6, 0.6, 1.1, 1.4, 1.0, 1.2, 1.2], vertical_alignment="bottom"
     )
     with col_year:
         year_text = st.text_input("연도", key="teacher_input_year")
@@ -994,6 +1019,8 @@ def render() -> None:
         )
     with col_type2:
         member_type2 = st.text_input("유형2", key="teacher_input_type2")
+    with col_type3:
+        member_type3 = st.text_input("유형3", key="teacher_input_type3")
 
     col_address, col_save, col_delete = st.columns(
         [4.2, 0.7, 0.7], vertical_alignment="bottom"
@@ -1016,6 +1043,7 @@ def render() -> None:
             address_text,
             member_type1,
             member_type2,
+            member_type3,
         )
         if saved is not None:
             st.session_state["teacher_saved_msg"] = True
