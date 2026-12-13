@@ -1633,6 +1633,10 @@ _ORG_CHART_CSS = """
     background: #5ddec8;
     color: #0f3d36;
 }
+.org-box.org-assist {
+    background: #e6e6e6;
+    color: #333;
+}
 .org-box .org-label { font-weight: 700; }
 .org-box .org-team { font-weight: 800; }
 .org-box .org-sub { font-size: 0.72rem; opacity: 0.9; }
@@ -1719,10 +1723,54 @@ _ORG_CHART_CSS = """
     z-index: 0;
 }
 .org-stack-item .org-box { position: relative; z-index: 1; }
+.org-chart ul.org-grade-row {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: max-content;
+    grid-template-rows: auto auto auto;
+    align-items: stretch;
+    justify-content: center;
+}
+.org-grade-row > li {
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-row: span 3;
+    align-items: stretch;
+    justify-items: stretch;
+}
+.org-grade-row > li > .org-class {
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-row: span 2;
+    width: 100%;
+}
+.org-grade-row > li > .org-stack {
+    grid-row: 3;
+    align-self: start;
+    justify-self: center;
+}
+.org-grade-row > li > .org-class > .org-box,
+.org-grade-row > li > .org-class > .org-names {
+    align-self: stretch;
+    justify-self: stretch;
+    width: 100%;
+    height: auto;
+}
+.org-grade-row > li > .org-class > .org-names.org-names-fixed {
+    min-height: calc(var(--name-lines) * 1.35em + 0.6rem + 2px);
+}
+.org-grade-row:has(.org-names .org-photo) > li > .org-class > .org-names.org-names-fixed {
+    min-height: calc(var(--name-lines) * (1.35em + 3.22rem) + 0.6rem + 2px);
+}
+.org-chart li:has(> .org-staff-unit) {
+    align-items: stretch;
+}
 .org-staff-unit {
-    display: inline-flex;
+    display: flex;
+    flex: 1 1 auto;
     flex-direction: column;
     align-items: stretch;
+    width: 100%;
 }
 .org-staff-unit .org-box,
 .org-staff-unit .org-names {
@@ -1730,6 +1778,23 @@ _ORG_CHART_CSS = """
     box-sizing: border-box;
 }
 .org-staff-unit .org-box { min-width: 5.5rem; }
+.org-staff-unit .org-names.org-names-fixed {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: calc(var(--name-lines) * 1.35em + 0.6rem + 2px);
+}
+.org-staff-unit .org-names.org-names-photos.org-names-fixed {
+    min-height: calc(var(--name-lines) * (1.35em + 4.85rem) + 0.6rem + 2px);
+}
+.org-staff-unit .org-photo,
+.org-box.org-lead .org-photo {
+    width: 3.6rem;
+    height: 4.6rem;
+    min-height: 4.6rem;
+    max-height: 4.6rem;
+    flex: 0 0 auto;
+    object-fit: cover;
+}
 .org-student {
     display: flex;
     flex-direction: column;
