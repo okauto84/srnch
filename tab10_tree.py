@@ -210,6 +210,42 @@ def _class_teachers(rows: list[dict]) -> list[str]:
     return names
 
 
+def _class_teacher_lines(rows: list[dict], *, photos: bool) -> list[str]:
+    """반 담임 줄. photos면 이름 바로 옆에 교사 사진을 붙인다."""
+    found: dict[tuple[str, str], dict] = {}
+    for teacher in _teachers_of(rows):
+        name = str(teacher.get("teacher_name") or "").strip()
+        if not name:
+            continue
+        phone = str(teacher.get("phone") or "").strip()
+        key = (name, phone)
+        current = found.get(key)
+        if current is None or (
+            str(teacher.get("member_type2") or "").strip() == "보조"
+            and str(current.get("member_type2") or "").strip() != "보조"
+        ):
+            found[key] = teacher
+    people = [found[key] for key in sorted(found)]
+    if not people:
+        for row in rows:
+            name = str(row.get("teacher_name") or "").strip()
+            if name:
+                people = [{"teacher_name": name}]
+                break
+    lines: list[str] = []
+    for teacher in people:
+        name = str(teacher.get("teacher_name") or "").strip()
+        phone = str(teacher.get("phone") or "").strip()
+        text = html.escape(name)
+        if str(teacher.get("member_type2") or "").strip() == "보조":
+            text += "<sup>*</sup>"
+        text += _photo_html("teacher", name, enabled=photos, css="tree-photo")
+        if phone:
+            text += f" · {html.escape(phone)}"
+        lines.append(f'<p class="tree-member">{text}</p>')
+    return lines
+
+
 def _class_label(rows: list[dict], klass: int) -> str:
     name = "미배정" if klass == UNASSIGNED_CLASS else f"{klass:02d}반"
     head = f"{name} · ({len(rows)}명)"
@@ -289,6 +325,9 @@ def _render_tree(
                             expanded=opened,
                             key=f"tree_class_{generation}_{part}_{grade}_{klass}",
                         ):
+                            if photos:
+                                for line in _class_teacher_lines(members, photos=True):
+                                    st.markdown(line, unsafe_allow_html=True)
                             for member in members:
                                 st.markdown(_member_html(member, photos=photos), unsafe_allow_html=True)
     if loose:
