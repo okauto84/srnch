@@ -617,7 +617,7 @@ def _org_grade_node(
         f'<div class="org-box"><span class="org-label">{grade}학년</span>'
         f'<span class="org-sub">{count}명</span></div>'
     )
-    return f'<li>{box}<ul>{"".join(items)}</ul></li>'
+    return f'<li>{box}<ul class="org-grade-row">{"".join(items)}</ul></li>'
 
 
 def _class_has_lead(rows: list[dict]) -> bool:
@@ -1543,12 +1543,26 @@ _ORG_CHART_CSS = """
     display: flex;
     flex-direction: column;
     align-items: stretch;
+    flex-shrink: 0;
 }
+.org-class > .org-box:not(.org-assist) {
+    box-sizing: border-box;
+    justify-content: flex-start;
+    min-height: 4.4rem;
+}
+.org-grade-row:has(.org-photo) .org-class > .org-box:not(.org-assist) {
+    min-height: 7.6rem;
+}
+.org-class > .org-box .org-photos { flex-wrap: nowrap; }
 .org-class .org-box { min-width: 5.5rem; box-sizing: border-box; }
 .org-names.org-names-fixed {
     box-sizing: border-box;
     justify-content: flex-start;
+    flex-shrink: 0;
     height: calc(var(--name-lines) * 1.35em + 0.6rem + 2px);
+}
+.org-grade-row:has(.org-names .org-photo) .org-names.org-names-fixed {
+    height: calc(var(--name-lines) * (1.35em + 3.22rem) + 0.6rem + 2px);
 }
 .org-names {
     position: relative;
@@ -1612,7 +1626,6 @@ _ORG_CHART_CSS = """
 }
 .org-student.org-male { color: #1565c0; }
 .org-student.org-female { color: #e23d84; }
-.org-names.org-names-photos.org-names-fixed { height: auto; }
 .org-photos {
     display: flex;
     flex-wrap: wrap;
@@ -1647,6 +1660,8 @@ def _render_org_chart(
 ) -> None:
     """전도사님 아래 부서(부·학년·반)와 운영단(유형1·유형2)을 도형과 선으로 그린다."""
     st.markdown(_ORG_CHART_CSS, unsafe_allow_html=True)
+    if "tree_org_photos" not in st.session_state:
+        st.session_state["tree_org_photos"] = True
     title_col, download_col, students_col, radio_col, _option_pad = st.columns(
         [1, 1, 1.3, 2.4, 4],
         vertical_alignment="top",
@@ -1805,12 +1820,45 @@ def render(*, force_refresh: bool = False) -> None:
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label):has([data-testid="stRadio"]) > [data-testid="stColumn"] {
             align-self: flex-start !important;
+            align-items: center !important;
+            height: 2.5rem !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label):has([data-testid="stRadio"]) > [data-testid="stColumn"]:has([data-testid="stRadio"]) {
+            align-items: flex-start !important;
+            height: auto !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label):has([data-testid="stRadio"]) > [data-testid="stColumn"]:not(:has([data-testid="stRadio"])) [data-testid="stVerticalBlock"] {
+            height: 2.5rem !important;
+            justify-content: center !important;
+            align-items: flex-start !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label):has([data-testid="stRadio"]) .tree-section-label {
+            display: flex !important;
+            align-items: center !important;
+            height: 2.5rem !important;
+            line-height: 1 !important;
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"]:has([data-testid="stRadio"]) [data-testid="stVerticalBlock"] {
             flex-direction: column !important;
             align-items: flex-start !important;
             justify-content: flex-start !important;
-            gap: 0.15rem !important;
+            gap: 0.1rem !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stRadio"] {
+            display: flex !important;
+            align-items: center !important;
+            height: 2.5rem !important;
+            min-height: 2.5rem !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stRadio"] [data-testid="stWidgetLabel"] {
+            display: none !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stRadio"] [role="radiogroup"] {
+            align-items: center !important;
+            min-height: 0 !important;
+            gap: 0.65rem !important;
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) {
             align-items: center !important;
@@ -1827,7 +1875,6 @@ def render(*, force_refresh: bool = False) -> None:
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"] {
             display: flex !important;
             align-items: center !important;
-            align-self: center !important;
             flex: 0 0 auto !important;
             width: auto !important;
             min-width: 0 !important;
@@ -1901,10 +1948,10 @@ def render(*, force_refresh: bool = False) -> None:
             display: inline-flex !important;
             align-items: center !important;
             justify-content: center !important;
-            height: 1.05rem !important;
-            min-height: 1.05rem !important;
-            max-height: 1.05rem !important;
-            padding: 0 0.32rem !important;
+            height: 2rem !important;
+            min-height: 2rem !important;
+            max-height: 2rem !important;
+            padding: 0 0.55rem !important;
             border-radius: 4px;
             line-height: 1 !important;
         }
@@ -1925,7 +1972,7 @@ def render(*, force_refresh: bool = False) -> None:
             height: auto !important;
             margin: 0 !important;
             padding: 0 !important;
-            font-size: 0.62rem !important;
+            font-size: 0.78rem !important;
             font-weight: 700;
             line-height: 1 !important;
         }
