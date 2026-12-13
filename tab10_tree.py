@@ -8,6 +8,7 @@ from io import BytesIO
 from pathlib import Path
 
 import streamlit as st
+from streamlit import runtime
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from supabase import create_client
@@ -485,17 +486,17 @@ def _photo_paths(kind: str) -> list[str]:
 
 
 def _photo_src(kind: str, name: str) -> str:
-    """사진 파일을 앱이 서빙하는 주소로 등록한다. data 주소는 화면에서 지워진다."""
+    """사진 파일을 앱이 서빙하는 주소로 등록한다.
+
+    media_file_manager라는 전역 객체는 이 Streamlit에 없다.
+    그 임포트가 실패하면 주소가 빈 문자열이 되어, 사진 체크가 켜져도 이미지가 빠진다.
+    """
     path = _choose_photo([Path(file_name) for file_name in _photo_paths(kind)], name)
-    if path is None:
-        return ""
-    try:
-        from streamlit.runtime.media_file_manager import media_file_manager
-    except Exception:
+    if path is None or not runtime.exists():
         return ""
     mime = _PHOTO_MIME.get(path.suffix.lower(), "image/jpeg")
     try:
-        return media_file_manager.add(
+        return runtime.get_instance().media_file_mgr.add(
             str(path),
             mime,
             f"org-photo-{kind}-{path.name}",
