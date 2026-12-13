@@ -11,7 +11,7 @@
       --dept: #fff6d4;
       --cell: #e8f2fb;
       --ink: #243044;
-      --dept-w: 48px;
+      --dept-w: 72px;
       --gap: 8px;
       --class-w: 196px;
     }
@@ -67,6 +67,16 @@
       font-size: 16px;
       font-weight: 700;
       border-color: #f0e2a4;
+      white-space: nowrap;
+    }
+    .dept .head-count,
+    .grade .head-count {
+      font-size: 0.62em;
+      font-weight: 600;
+      margin-left: 1px;
+    }
+    .cell.team-lead {
+      border-width: 3px;
     }
     .cell {
       background: var(--cell);
@@ -573,7 +583,35 @@
         }
       });
       markEmptyTeachers();
+      updateOrgCounts();
       requestAnimationFrame(fit);
+    }
+
+    function fillCountLabel(el, text, count) {
+      el.replaceChildren(document.createTextNode(text));
+      const mark = document.createElement("span");
+      mark.className = "head-count";
+      mark.textContent = "(" + count + ")";
+      el.appendChild(mark);
+    }
+
+    function updateOrgCounts() {
+      const byDept = new Map();
+      const byGrade = new Map();
+      state.forEach(function (item) {
+        if (item.deleted || !item.dept || !item.grade) return;
+        byDept.set(item.dept, (byDept.get(item.dept) || 0) + 1);
+        const key = item.dept + "-" + item.grade;
+        byGrade.set(key, (byGrade.get(key) || 0) + 1);
+      });
+      document.querySelectorAll(".dept").forEach(function (el) {
+        const dept = Number(el.dataset.dept);
+        fillCountLabel(el, String(dept), byDept.get(dept) || 0);
+      });
+      document.querySelectorAll(".grade").forEach(function (el) {
+        const key = el.dataset.dept + "-" + el.dataset.grade;
+        fillCountLabel(el, String(el.dataset.grade), byGrade.get(key) || 0);
+      });
     }
 
     function appendTeacherNames(el, names) {
@@ -622,12 +660,15 @@
 
       const classes = spec.classes || [];
       const teacherByCell = new Map();
+      const leadCells = new Set();
       (spec.teachers || []).forEach(function (item) {
         const names = (item.names || [{ name: item.name, new: false }])
           .map(function (entry) { return { name: String(entry.name || "").trim(), isNew: !!entry.new }; })
           .filter(function (entry) { return entry.name; });
+        const key = item.dept + "-" + item.grade + "-" + item.klass;
+        if (item.lead) leadCells.add(key);
         if (!names.length) return;
-        teacherByCell.set(item.dept + "-" + item.grade + "-" + item.klass, names);
+        teacherByCell.set(key, names);
       });
       const board = document.createElement("div");
       board.className = "board";
@@ -659,12 +700,15 @@
         const grades = block.grades || [];
         const dept = document.createElement("div");
         dept.className = "dept";
+        dept.dataset.dept = String(block.dept);
         dept.textContent = String(block.dept);
         place(dept, 1, row, Math.max(grades.length, 1));
         board.appendChild(dept);
         grades.forEach(function (grade) {
           const gradeCell = document.createElement("div");
           gradeCell.className = "grade";
+          gradeCell.dataset.dept = String(block.dept);
+          gradeCell.dataset.grade = String(grade);
           gradeCell.textContent = String(grade);
           place(gradeCell, 2, row);
           board.appendChild(gradeCell);
@@ -674,7 +718,9 @@
             cell.dataset.dept = String(block.dept);
             cell.dataset.grade = String(grade);
             cell.dataset.klass = String(klass);
-            const teacherNames = teacherByCell.get(block.dept + "-" + grade + "-" + klass) || [];
+            const cellKey = block.dept + "-" + grade + "-" + klass;
+            if (leadCells.has(cellKey)) cell.classList.add("team-lead");
+            const teacherNames = teacherByCell.get(cellKey) || [];
             if (!teacherNames.length) cell.classList.add("no-teacher");
             place(cell, 3 + index, row);
             if (teacherNames.length) {

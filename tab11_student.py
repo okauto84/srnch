@@ -572,6 +572,7 @@ def _org_spec(
             klasses.add(klass)
 
     teacher_names: dict[tuple[int, int, int], set[str]] = {}
+    lead_cells: set[tuple[int, int, int]] = set()
     loose_teachers: dict[str, bool] = {}
     for row in homerooms:
         name = str(row.get("teacher_name") or "").strip()
@@ -580,10 +581,21 @@ def _org_spec(
         parsed = _parse_org_div(_org_div_text(row))
         if parsed is None:
             part = _as_int(row.get("part"))
-            loose_teachers[f"{name}({part}부)" if part is not None else name] = is_new(name)
+            grade = _as_int(row.get("grade"))
+            place = " ".join(
+                bit
+                for bit in (
+                    f"{part}부" if part is not None else "",
+                    f"{grade}학년" if grade is not None else "",
+                )
+                if bit
+            )
+            loose_teachers[f"{name}({place})" if place else name] = is_new(name)
             continue
         dept, grade, klass = parsed
         teacher_names.setdefault(parsed, set()).add(name)
+        if str(row.get("member_type2") or "").strip() == "팀장":
+            lead_cells.add(parsed)
         grades_by_dept.setdefault(dept, set()).add(grade)
         klasses.add(klass)
 
@@ -618,6 +630,7 @@ def _org_spec(
                 "klass": klass,
                 "name": ", ".join(sorted(names)),
                 "names": [{"name": name, "new": is_new(name)} for name in sorted(names)],
+                "lead": (dept, grade, klass) in lead_cells,
             }
             for (dept, grade, klass), names in sorted(teacher_names.items())
         ],
@@ -632,7 +645,7 @@ def _org_signature(year: int, spec: dict) -> str:
         for item in spec["members"]
     ]
     teacher_parts = [
-        f"{item['dept']}-{item['grade']}-{item['klass']}:{item['name']}"
+        f"{item['dept']}-{item['grade']}-{item['klass']}:{item['name']}:{int(bool(item.get('lead')))}"
         for item in spec.get("teachers") or []
     ]
     loose_parts = list(spec.get("loose_teachers") or [])
