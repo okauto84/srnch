@@ -571,13 +571,14 @@ def _org_spec(
             grades_by_dept.setdefault(dept, set()).add(grade)
             klasses.add(klass)
 
-    teacher_names: dict[tuple[int, int, int], set[str]] = {}
+    teacher_names: dict[tuple[int, int, int], dict[str, str]] = {}
     lead_cells: set[tuple[int, int, int]] = set()
-    loose_teachers: dict[str, bool] = {}
+    loose_teachers: dict[str, dict[str, object]] = {}
     for row in homerooms:
         name = str(row.get("teacher_name") or "").strip()
         if not name:
             continue
+        team = str(row.get("member_type3") or "").strip()
         parsed = _parse_org_div(_org_div_text(row))
         if parsed is None:
             part = _as_int(row.get("part"))
@@ -590,10 +591,16 @@ def _org_spec(
                 )
                 if bit
             )
-            loose_teachers[f"{name}({place})" if place else name] = is_new(name)
+            label = f"{name}({place})" if place else name
+            info = loose_teachers.setdefault(label, {"new": False, "team": ""})
+            info["new"] = bool(info["new"]) or is_new(name)
+            if team and not info["team"]:
+                info["team"] = team
             continue
         dept, grade, klass = parsed
-        teacher_names.setdefault(parsed, set()).add(name)
+        teams = teacher_names.setdefault(parsed, {})
+        if name not in teams or (team and not teams[name]):
+            teams[name] = team
         if str(row.get("member_type2") or "").strip() == "팀장":
             lead_cells.add(parsed)
         grades_by_dept.setdefault(dept, set()).add(grade)
@@ -628,14 +635,19 @@ def _org_spec(
                 "dept": dept,
                 "grade": grade,
                 "klass": klass,
-                "name": ", ".join(sorted(names)),
-                "names": [{"name": name, "new": is_new(name)} for name in sorted(names)],
+                "name": ", ".join(sorted(teams)),
+                "names": [
+                    {"name": name, "new": is_new(name), "team": teams[name]}
+                    for name in sorted(teams)
+                ],
                 "lead": (dept, grade, klass) in lead_cells,
             }
-            for (dept, grade, klass), names in sorted(teacher_names.items())
+            for (dept, grade, klass), teams in sorted(teacher_names.items())
         ],
-        "loose_teachers": sorted(loose_teachers),
-        "loose_new": [loose_teachers[label] for label in sorted(loose_teachers)],
+        "loose_teachers": [
+            {"name": label, "new": bool(info["new"]), "team": str(info["team"] or "")}
+            for label, info in sorted(loose_teachers.items())
+        ],
     }
 
 
@@ -645,10 +657,20 @@ def _org_signature(year: int, spec: dict) -> str:
         for item in spec["members"]
     ]
     teacher_parts = [
-        f"{item['dept']}-{item['grade']}-{item['klass']}:{item['name']}:{int(bool(item.get('lead')))}"
+        (
+            f"{item['dept']}-{item['grade']}-{item['klass']}:"
+            + ",".join(
+                f"{entry.get('name') or ''}:{entry.get('team') or ''}"
+                for entry in item.get("names") or []
+            )
+            + f":{int(bool(item.get('lead')))}"
+        )
         for item in spec.get("teachers") or []
     ]
-    loose_parts = list(spec.get("loose_teachers") or [])
+    loose_parts = [
+        f"{item.get('name') or ''}:{item.get('team') or ''}:{int(bool(item.get('new')))}"
+        for item in spec.get("loose_teachers") or []
+    ]
     raw = f"{year}|{'|'.join(parts)}|{'|'.join(teacher_parts)}|{'|'.join(loose_parts)}"
     return hashlib.sha1(raw.encode()).hexdigest()[:16]
 

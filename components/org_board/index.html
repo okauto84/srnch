@@ -103,6 +103,11 @@
       font-weight: 700;
       color: #2563eb;
     }
+    .teacher-team {
+      margin-left: 1px;
+      font-size: 0.75em;
+      font-weight: 500;
+    }
     .cell.selected {
       background: #dcedfb;
       border-color: #8eb4d8;
@@ -628,6 +633,13 @@
       names.forEach(function (entry, index) {
         if (index > 0) el.appendChild(document.createTextNode(", "));
         el.appendChild(document.createTextNode(entry.name));
+        const team = String(entry.team || "").trim();
+        if (team) {
+          const mark = document.createElement("span");
+          mark.className = "teacher-team";
+          mark.textContent = "(" + team + ")";
+          el.appendChild(mark);
+        }
         if (entry.isNew) {
           const mark = document.createElement("span");
           mark.className = "teacher-new";
@@ -672,8 +684,14 @@
       const teacherByCell = new Map();
       const leadCells = new Set();
       (spec.teachers || []).forEach(function (item) {
-        const names = (item.names || [{ name: item.name, new: false }])
-          .map(function (entry) { return { name: String(entry.name || "").trim(), isNew: !!entry.new }; })
+        const names = (item.names || [{ name: item.name, new: false, team: "" }])
+          .map(function (entry) {
+            return {
+              name: String(entry.name || "").trim(),
+              isNew: !!entry.new,
+              team: String(entry.team || "").trim(),
+            };
+          })
           .filter(function (entry) { return entry.name; });
         const key = item.dept + "-" + item.grade + "-" + item.klass;
         if (item.lead) leadCells.add(key);
@@ -755,9 +773,14 @@
       });
 
       scroller.replaceChildren(board);
-      const looseNew = spec.loose_new || [];
       const looseTeachers = (spec.loose_teachers || [])
-        .map(function (name, index) { return { name: String(name || "").trim(), isNew: !!looseNew[index] }; })
+        .map(function (item) {
+          return {
+            name: String(item.name || "").trim(),
+            isNew: !!item.new,
+            team: String(item.team || "").trim(),
+          };
+        })
         .filter(function (entry) { return entry.name; });
       looseTeachersEl.replaceChildren();
       appendTeacherNames(looseTeachersEl, looseTeachers);
