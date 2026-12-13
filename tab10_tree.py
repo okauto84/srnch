@@ -704,7 +704,7 @@ def _org_staff_nodes(staff: list[dict]) -> list[str]:
         )
         head = f"{lead_names}({len(people)}명)" if lead_names else f"({len(people)}명)"
         box = (
-            f'<div class="org-box"><span class="org-label">{html.escape(kind)}</span>'
+            f'<div class="org-box org-lead"><span class="org-label">{html.escape(kind)}</span>'
             f'<span class="org-sub">{html.escape(head)}</span></div>'
         )
         nodes.append(f'<li>{box}<ul>{"".join(parts)}</ul></li>')
