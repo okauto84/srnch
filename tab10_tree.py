@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import html
 import re
 from io import BytesIO
@@ -485,14 +484,25 @@ def _photo_paths(kind: str) -> list[str]:
     )
 
 
-@st.cache_data(show_spinner=False)
 def _photo_src(kind: str, name: str) -> str:
+    """사진 파일을 앱이 서빙하는 주소로 등록한다. data 주소는 화면에서 지워진다."""
     path = _choose_photo([Path(file_name) for file_name in _photo_paths(kind)], name)
     if path is None:
         return ""
+    try:
+        from streamlit.runtime.media_file_manager import media_file_manager
+    except Exception:
+        return ""
     mime = _PHOTO_MIME.get(path.suffix.lower(), "image/jpeg")
-    encoded = base64.b64encode(path.read_bytes()).decode("ascii")
-    return f"data:{mime};base64,{encoded}"
+    try:
+        return media_file_manager.add(
+            str(path),
+            mime,
+            f"org-photo-{kind}-{path.name}",
+            file_name=path.name,
+        )
+    except Exception:
+        return ""
 
 
 def _photo_html(kind: str, name: str) -> str:
@@ -1177,8 +1187,8 @@ def _render_org_chart(
 ) -> None:
     """전도사님 아래 부서(부·학년·반)와 운영단(유형1·유형2)을 도형과 선으로 그린다."""
     st.markdown(_ORG_CHART_CSS, unsafe_allow_html=True)
-    title_col, download_col, students_col, option_col = st.columns(
-        [1, 1, 1, 6],
+    title_col, download_col, students_col, radio_col, photo_col, _option_pad = st.columns(
+        [1, 1, 1.3, 2.4, 1.1, 3],
         vertical_alignment="center",
     )
     with title_col:
@@ -1199,18 +1209,17 @@ def _render_org_chart(
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="tree_org_download_students",
         )
-    with option_col:
-        radio_col, photo_col = st.columns([2.2, 1], vertical_alignment="center")
-        with radio_col:
-            names_option = st.radio(
-                "학생 이름",
-                options=["학생(O)", "학생(X)"],
-                key="tree_org_names_short",
-                horizontal=True,
-                label_visibility="collapsed",
-            )
-        with photo_col:
-            st.checkbox("사진", key="tree_org_photos")
+    with radio_col:
+        names_option = st.radio(
+            "학생 이름",
+            options=["학생(O)", "학생(X)"],
+            key="tree_org_names_short",
+            horizontal=True,
+            label_visibility="collapsed",
+        )
+    with photo_col:
+        st.markdown('<span class="org-photo-toggle"></span>', unsafe_allow_html=True)
+        st.checkbox("사진", key="tree_org_photos")
     show_names = names_option == "학생(O)"
     dept_nodes = _org_dept_nodes(
         rows,
@@ -1339,6 +1348,7 @@ def render(*, force_refresh: bool = False) -> None:
             gap: 0.35rem !important;
             margin: 0.15rem 0 0.2rem !important;
             padding-top: 0.22rem;
+            overflow: visible !important;
             border-top: 2px solid rgba(128, 128, 128, 0.55);
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-next) {
@@ -1358,6 +1368,42 @@ def render(*, force_refresh: bool = False) -> None:
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"]:last-child {
             flex: 1 1 auto !important;
+        }
+        [data-testid="stElementContainer"]:has(.org-photo-toggle) {
+            display: none !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"]:has(.org-photo-toggle) {
+            flex: 0 0 4.8rem !important;
+            width: 4.8rem !important;
+            min-width: 4.8rem !important;
+            overflow: visible !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stCheckbox"] {
+            display: flex !important;
+            align-items: center !important;
+            min-height: 1.45rem !important;
+            height: auto !important;
+            overflow: visible !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stCheckbox"] label {
+            display: flex !important;
+            align-items: center !important;
+            gap: 0.3rem !important;
+            min-height: 1.45rem !important;
+            margin: 0 !important;
+            font-size: 0.85rem !important;
+            line-height: 1.2 !important;
+            white-space: nowrap !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stCheckbox"] label p {
+            margin: 0 !important;
+            font-size: 0.85rem !important;
+            line-height: 1.2 !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stElementContainer"]:has([data-testid="stCheckbox"]) {
+            min-height: 1.45rem !important;
+            height: auto !important;
+            overflow: visible !important;
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stVerticalBlock"] {
             justify-content: center !important;
