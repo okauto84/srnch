@@ -13,6 +13,7 @@ from supabase import create_client
 from tab11_student import (
     DEFAULT_YEAR,
     YEAR_OPTIONS,
+    _load_homerooms,
     _load_indexed,
     _render_chat,
     _secret,
@@ -98,19 +99,64 @@ def _member_html(row: dict) -> str:
     return f'<p class="tree-member{tone}">{text}</p>'
 
 
-def _group_rows(rows: list[dict]) -> tuple[dict, list[dict]]:
-    """부-학년-반으로 묶고, 조직이 비어 있는 회원은 따로 둔다."""
-    tree: dict[int, dict[int, dict[int, list[dict]]]] = {}
+UNASSIGNED_CLASS = 10_000
+
+
+class _ClassRows(list):
+    """한 반의 학생 행. teachers에 그 반 담임 행을 둔다."""
+
+    def __init__(self, *args: object) -> None:
+        super().__init__(*args)
+        self.teachers: list[dict] = []
+
+
+def _org_key(row: dict) -> tuple[int | None, int | None, int | None]:
+    return _as_int(row.get("part")), _as_int(row.get("grade")), _as_int(row.get("class"))
+
+
+def _group_rows(rows: list[dict], homerooms: list[dict] = ()) -> tuple[dict, list[dict]]:
+    """부-학년-반으로 묶는다. 학생이 없는 반도 담임이 있으면 둔다.
+
+    담임이 없는 반 학생과 반이 비어 있는 학생은 그 학년의 미배정 반에 두고,
+    부·학년이 비어 있는 학생은 따로 둔다.
+    """
+    teachers: dict[tuple[int, int, int], dict[str, dict]] = {}
+    for teacher in [*homerooms, *(t for row in rows for t in row.get("teachers") or [])]:
+        key = _org_key(teacher)
+        name = str(teacher.get("teacher_name") or "").strip()
+        if None in key or not name:
+            continue
+        teachers.setdefault(key, {}).setdefault(name, teacher)
+
+    tree: dict[int, dict[int, dict[int, _ClassRows]]] = {}
+
+    def class_rows(part: int, grade: int, klass: int) -> _ClassRows:
+        return tree.setdefault(part, {}).setdefault(grade, {}).setdefault(klass, _ClassRows())
+
+    for (part, grade, klass), found in teachers.items():
+        class_rows(part, grade, klass).teachers = [found[name] for name in sorted(found)]
+
     loose: list[dict] = []
     for row in rows:
-        part = _as_int(row.get("part"))
-        grade = _as_int(row.get("grade"))
-        klass = _as_int(row.get("class"))
-        if part is None or grade is None or klass is None:
+        part, grade, klass = _org_key(row)
+        if part is None or grade is None:
             loose.append(row)
             continue
-        tree.setdefault(part, {}).setdefault(grade, {}).setdefault(klass, []).append(row)
+        if klass is None or (part, grade, klass) not in teachers:
+            klass = UNASSIGNED_CLASS
+        class_rows(part, grade, klass).append(row)
     return tree, loose
+
+
+def _teachers_of(rows: list[dict]) -> list[dict]:
+    """반 담임 행. 묶은 반이면 반에 둔 담임을, 아니면 학생 행에 붙은 담임을 본다."""
+    if isinstance(rows, _ClassRows):
+        return rows.teachers
+    return [teacher for row in rows for teacher in row.get("teachers") or []]
+
+
+def _class_name(klass: int) -> str:
+    return "미배정" if klass == UNASSIGNED_CLASS else f"{klass}반"
 
 
 _ASSISTANT_MARK = "[*](#org-assistant)"
@@ -132,16 +178,15 @@ def _teacher_label(teacher: dict) -> str:
 def _class_teachers(rows: list[dict]) -> list[str]:
     """같은 반 담임 이름을 연락처와 함께, 이름순으로 모은다."""
     found: dict[tuple[str, str], str] = {}
-    for row in rows:
-        for teacher in row.get("teachers") or []:
-            label = _teacher_label(teacher)
-            if not label:
-                continue
-            name = str(teacher.get("teacher_name") or "").strip()
-            phone = str(teacher.get("phone") or "").strip()
-            key = (name, phone)
-            if key not in found or (_ASSISTANT_MARK in label and _ASSISTANT_MARK not in found[key]):
-                found[key] = label
+    for teacher in _teachers_of(rows):
+        label = _teacher_label(teacher)
+        if not label:
+            continue
+        name = str(teacher.get("teacher_name") or "").strip()
+        phone = str(teacher.get("phone") or "").strip()
+        key = (name, phone)
+        if key not in found or (_ASSISTANT_MARK in label and _ASSISTANT_MARK not in found[key]):
+            found[key] = label
     if found:
         return [found[key] for key in sorted(found)]
     names: list[str] = []
@@ -154,7 +199,8 @@ def _class_teachers(rows: list[dict]) -> list[str]:
 
 
 def _class_label(rows: list[dict], klass: int) -> str:
-    head = f"{klass:02d}반 · ({len(rows)}명)"
+    name = "미배정" if klass == UNASSIGNED_CLASS else f"{klass:02d}반"
+    head = f"{name} · ({len(rows)}명)"
     teachers = _class_teachers(rows)
     if teachers:
         return f"{head} · {', '.join(teachers)}"
@@ -194,8 +240,8 @@ def _section_controls(label: str, scope: str, *, next_section: bool = False) -> 
     return _list_state(scope, fold, unfold)
 
 
-def _render_tree(rows: list[dict], *, opened: bool, generation: int) -> None:
-    tree, loose = _group_rows(rows)
+def _render_tree(rows: list[dict], homerooms: list[dict], *, opened: bool, generation: int) -> None:
+    tree, loose = _group_rows(rows, homerooms)
     for part in sorted(tree):
         grades = tree[part]
         part_count = sum(len(members) for classes in grades.values() for members in classes.values())
@@ -407,7 +453,7 @@ def _org_class_html(klass: int, members: list[dict], *, name_lines: int) -> str:
     team = _class_team(members) if has_lead else ""
     team_html = f'<span class="org-team">{html.escape(team)}</span>' if team else ""
     box = (
-        f'<div class="org-box{lead}">{team_html}<span class="org-label">{klass}반</span>'
+        f'<div class="org-box{lead}">{team_html}<span class="org-label">{_class_name(klass)}</span>'
         f'<span class="org-sub">{count}</span></div>'
     )
     if name_lines:
@@ -417,15 +463,22 @@ def _org_class_html(klass: int, members: list[dict], *, name_lines: int) -> str:
 
 
 def _lead_groups(classes: dict[int, list[dict]]) -> list[tuple[int | None, list[int]]]:
-    """팀장 반부터 다음 팀장 반 전까지를 하위 반으로 묶는다. 첫 팀장 반 앞의 반은 머리 없이 둔다."""
+    """팀장 반부터 다음 팀장 반 전까지를 하위 반으로 묶는다. 첫 팀장 반 앞의 반은 머리 없이 둔다.
+
+    미배정 반은 어느 팀에도 넣지 않고 맨 끝에 따로 둔다.
+    """
     groups: list[tuple[int | None, list[int]]] = []
     for klass in sorted(classes):
+        if klass == UNASSIGNED_CLASS:
+            continue
         if _class_has_lead(classes[klass]):
             groups.append((klass, []))
         elif groups:
             groups[-1][1].append(klass)
         else:
             groups.append((None, [klass]))
+    if UNASSIGNED_CLASS in classes:
+        groups.append((UNASSIGNED_CLASS, []))
     return groups
 
 
@@ -483,8 +536,7 @@ def _class_has_lead(rows: list[dict]) -> bool:
     """반 담임 중 srnch_teacher.member_type2가 팀장인 사람이 있는지 본다."""
     return any(
         str(teacher.get("member_type2") or "").strip() == "팀장"
-        for row in rows
-        for teacher in row.get("teachers") or []
+        for teacher in _teachers_of(rows)
     )
 
 
@@ -493,8 +545,7 @@ def _class_team(rows: list[dict]) -> str:
     teams = sorted(
         {
             str(teacher.get("member_type3") or "").strip()
-            for row in rows
-            for teacher in row.get("teachers") or []
+            for teacher in _teachers_of(rows)
             if str(teacher.get("member_type2") or "").strip() == "팀장"
         }
         - {""}
@@ -504,11 +555,10 @@ def _class_team(rows: list[dict]) -> str:
 
 def _class_teacher_names(rows: list[dict]) -> list[str]:
     names: set[str] = set()
-    for row in rows:
-        for teacher in row.get("teachers") or []:
-            name = str(teacher.get("teacher_name") or "").strip()
-            if name:
-                names.add(name)
+    for teacher in _teachers_of(rows):
+        name = str(teacher.get("teacher_name") or "").strip()
+        if name:
+            names.add(name)
     if not names:
         for row in rows:
             name = str(row.get("teacher_name") or "").strip()
@@ -520,13 +570,12 @@ def _class_teacher_names(rows: list[dict]) -> list[str]:
 def _class_teacher_labels(rows: list[dict]) -> list[str]:
     """조직도 반 칸용 담임 이름. 유형2가 보조이면 이름 뒤에 윗첨자 *를 붙인다."""
     assistant: dict[str, bool] = {}
-    for row in rows:
-        for teacher in row.get("teachers") or []:
-            name = str(teacher.get("teacher_name") or "").strip()
-            if not name:
-                continue
-            is_assistant = str(teacher.get("member_type2") or "").strip() == "보조"
-            assistant[name] = assistant.get(name, False) or is_assistant
+    for teacher in _teachers_of(rows):
+        name = str(teacher.get("teacher_name") or "").strip()
+        if not name:
+            continue
+        is_assistant = str(teacher.get("member_type2") or "").strip() == "보조"
+        assistant[name] = assistant.get(name, False) or is_assistant
     if not assistant:
         return [html.escape(name) for name in _class_teacher_names(rows)]
     labels: list[str] = []
@@ -538,11 +587,19 @@ def _class_teacher_labels(rows: list[dict]) -> list[str]:
     return labels
 
 
-def _org_dept_nodes(rows: list[dict], *, show_names: bool, assistants: list[dict]) -> list[str]:
-    tree, loose = _group_rows(rows)
+def _org_dept_nodes(
+    rows: list[dict],
+    homerooms: list[dict],
+    *,
+    show_names: bool,
+    assistants: list[dict],
+) -> list[str]:
+    tree, loose = _group_rows(rows, homerooms)
     largest = max(
-        (len(members) for grades in tree.values() for classes in grades.values() for members in classes.values()),
-        default=0,
+        (
+            len(loose),
+            *(len(members) for grades in tree.values() for classes in grades.values() for members in classes.values()),
+        ),
     )
     name_lines = max(largest, 1) if show_names else 0
     nodes: list[str] = []
@@ -561,7 +618,7 @@ def _org_dept_nodes(rows: list[dict], *, show_names: bool, assistants: list[dict
         ]
         nodes.append(_org_node(f"유년{part}부", f"{part_count}명", children=grade_nodes))
     if loose:
-        nodes.append(_org_leaf("미배정", [f"{len(loose)}명"]))
+        nodes.append(f"<li>{_org_class_html(UNASSIGNED_CLASS, loose, name_lines=name_lines)}</li>")
     return nodes
 
 
@@ -701,7 +758,11 @@ def _dept_excel_groups(classes: dict[int, list[dict]]) -> list[list[tuple[str, s
             head, subs = subs[0], subs[1:]
         groups.append(
             [
-                (f"{klass}반", ", ".join(_class_teacher_names(classes[klass])), classes[klass])
+                (
+                    _class_name(klass),
+                    ", ".join(_class_teacher_names(classes[klass])),
+                    classes[klass],
+                )
                 for klass in (head, *subs)
             ]
         )
@@ -711,7 +772,13 @@ def _dept_excel_groups(classes: dict[int, list[dict]]) -> list[list[tuple[str, s
 _ORG_PASTORS = (("교장", "오정호 담임목사"), ("지도", "김희정 전도사"))
 
 
-def _org_chart_xlsx(rows: list[dict], staff: list[dict], *, students: bool = False) -> bytes:
+def _org_chart_xlsx(
+    rows: list[dict],
+    staff: list[dict],
+    *,
+    homerooms: list[dict] = (),
+    students: bool = False,
+) -> bytes:
     """조직도를 출력 양식 엑셀로 만든다. 운영단은 유형1별 1부·2부 열, 부서는 팀장 반별 반·담임 열이다.
 
     students면 운영단 팀장과 반·담임 줄을 굵게 하고, 반 줄 아래에 순번과 학생 이름을 둔다.
@@ -775,7 +842,7 @@ def _org_chart_xlsx(rows: list[dict], staff: list[dict], *, students: bool = Fal
     top += 3 + body(top + 3, staff_lines, strong_lines=lead_lines if students else 0) + 1
 
     sheet.cell(row=top, column=1, value="■ 부서").font = bold
-    tree, _ = _group_rows(rows)
+    tree, _ = _group_rows(rows, homerooms)
     dept_groups: list[list[tuple[str, str, list[dict]]]] = []
     col = 1
     for part in sorted(tree):
@@ -978,6 +1045,7 @@ def _render_org_chart(
     *,
     year: int,
     assistants: list[dict],
+    homerooms: list[dict],
 ) -> None:
     """전도사님 아래 부서(부·학년·반)와 운영단(유형1·유형2)을 도형과 선으로 그린다."""
     st.markdown(_ORG_CHART_CSS, unsafe_allow_html=True)
@@ -990,7 +1058,7 @@ def _render_org_chart(
     with download_col:
         st.download_button(
             "엑셀",
-            data=_org_chart_xlsx(rows, staff),
+            data=_org_chart_xlsx(rows, staff, homerooms=homerooms),
             file_name=f"조직도_{year}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="tree_org_download",
@@ -998,7 +1066,7 @@ def _render_org_chart(
     with students_col:
         st.download_button(
             "엑셀(학생포함)",
-            data=_org_chart_xlsx(rows, staff, students=True),
+            data=_org_chart_xlsx(rows, staff, homerooms=homerooms, students=True),
             file_name=f"조직도(학생포함)_{year}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="tree_org_download_students",
@@ -1012,7 +1080,12 @@ def _render_org_chart(
             label_visibility="collapsed",
         )
     show_names = names_option == "학생(O)"
-    dept_nodes = _org_dept_nodes(rows, show_names=show_names, assistants=assistants)
+    dept_nodes = _org_dept_nodes(
+        rows,
+        homerooms,
+        show_names=show_names,
+        assistants=assistants,
+    )
     dept = _org_node("부서", f"{len(rows)}명", children=dept_nodes or None)
     staff_node = _org_node("운영단", f"{len(staff)}명", children=_org_staff_nodes(staff) or None)
     root = _org_node("전도사님", css="org-root", children=[dept, staff_node])
@@ -1233,12 +1306,20 @@ def render(*, force_refresh: bool = False) -> None:
         st.error(f"회원 목록을 불러오지 못했습니다: {exc}")
         return
 
+    homerooms: list[dict] = []
+    try:
+        # force_refresh면 _load_indexed → clear_members_cache로 담임 캐시도 비운다.
+        homerooms = _load_homerooms(int(selected_year))
+    except Exception as exc:  # noqa: BLE001
+        st.error(f"담임 목록을 불러오지 못했습니다: {exc}")
+
     opened, generation = _section_controls("부서", "dept")
     st.caption(f"총 {len(rows)}건")
-    if not rows:
-        st.info(f"{selected_year}년 표시할 회원이 없습니다.")
+    tree, loose = _group_rows(rows, homerooms)
+    if not tree and not loose:
+        st.info(f"{selected_year}년 표시할 회원과 담임이 없습니다.")
     else:
-        _render_tree(rows, opened=opened, generation=generation)
+        _render_tree(rows, homerooms, opened=opened, generation=generation)
     staff_opened, staff_generation = _section_controls("운영단", "staff", next_section=True)
     staff: list[dict] = []
     try:
@@ -1262,7 +1343,13 @@ def render(*, force_refresh: bool = False) -> None:
         assistants = _load_team_assistants(int(selected_year), force_refresh=force_refresh)
     except Exception as exc:  # noqa: BLE001
         st.error(f"보조 명단을 불러오지 못했습니다: {exc}")
-    _render_org_chart(rows, staff, year=int(selected_year), assistants=assistants)
+    _render_org_chart(
+        rows,
+        staff,
+        year=int(selected_year),
+        assistants=assistants,
+        homerooms=homerooms,
+    )
     _render_chat(
         rows,
         messages_key="tree_messages",
