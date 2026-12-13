@@ -1649,9 +1649,23 @@ _ORG_CHART_CSS = """
     min-height: 4.4rem;
 }
 .org-grade-row:has(.org-photo) .org-class > .org-box:not(.org-assist) {
-    min-height: 7.6rem;
+    min-height: 9.2rem;
 }
-.org-class > .org-box .org-photos { flex-wrap: nowrap; }
+.org-class > .org-box .org-photos {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    justify-content: center;
+    width: 100%;
+    min-height: 4.6rem;
+}
+.org-class > .org-box .org-photo {
+    width: 3.6rem;
+    height: 100%;
+    min-height: 4.6rem;
+    flex: 0 0 auto;
+    object-fit: cover;
+}
 .org-class .org-box { min-width: 5.5rem; box-sizing: border-box; }
 .org-names.org-names-fixed {
     box-sizing: border-box;
@@ -2112,6 +2126,15 @@ def render(*, force_refresh: bool = False) -> None:
             width: max-content;
             margin: 0 !important;
             white-space: nowrap !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-toolbar) [data-testid="stDownloadButton"] button {
+            height: 1.25rem !important;
+            min-height: 1.25rem !important;
+            max-height: 1.25rem !important;
+            padding: 0 0.32rem !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-toolbar) [data-testid="stDownloadButton"] p {
+            font-size: 0.62rem !important;
         }
         </style>
         """,
