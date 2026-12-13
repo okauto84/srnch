@@ -174,24 +174,33 @@ def _class_name(klass: int) -> str:
 _ASSISTANT_MARK = "[*](#org-assistant)"
 
 
-def _teacher_label(teacher: dict) -> str:
-    """담임 이름 옆에 연락처가 있으면 붙인다. 유형2가 보조이면 이름 뒤에 윗첨자 *를 둔다."""
+def _teacher_label(teacher: dict, *, photos: bool = False) -> str:
+    """담임 이름 옆에 연락처가 있으면 붙인다. 유형2가 보조이면 이름 뒤에 윗첨자 *를 둔다.
+
+    photos면 이름 바로 옆에 교사 사진을 둔다. 반 카드 헤더의 마크다운으로 그린다.
+    """
     name = str(teacher.get("teacher_name") or "").strip()
     if not name:
         return ""
+    photo = ""
+    if photos:
+        src = _photo_src("teacher", name)
+        if src:
+            photo = f" ![]({src})"
     if str(teacher.get("member_type2") or "").strip() == "보조":
         name = f"{name}{_ASSISTANT_MARK}"
+    shown = f"{name}{photo}"
     phone = str(teacher.get("phone") or "").strip()
     if phone:
-        return f"{name} · {phone}"
-    return name
+        return f"{shown} · {phone}"
+    return shown
 
 
-def _class_teachers(rows: list[dict]) -> list[str]:
+def _class_teachers(rows: list[dict], *, photos: bool = False) -> list[str]:
     """같은 반 담임 이름을 연락처와 함께, 이름순으로 모은다."""
     found: dict[tuple[str, str], str] = {}
     for teacher in _teachers_of(rows):
-        label = _teacher_label(teacher)
+        label = _teacher_label(teacher, photos=photos)
         if not label:
             continue
         name = str(teacher.get("teacher_name") or "").strip()
@@ -210,46 +219,10 @@ def _class_teachers(rows: list[dict]) -> list[str]:
     return names
 
 
-def _class_teacher_lines(rows: list[dict], *, photos: bool) -> list[str]:
-    """반 담임 줄. photos면 이름 바로 옆에 교사 사진을 붙인다."""
-    found: dict[tuple[str, str], dict] = {}
-    for teacher in _teachers_of(rows):
-        name = str(teacher.get("teacher_name") or "").strip()
-        if not name:
-            continue
-        phone = str(teacher.get("phone") or "").strip()
-        key = (name, phone)
-        current = found.get(key)
-        if current is None or (
-            str(teacher.get("member_type2") or "").strip() == "보조"
-            and str(current.get("member_type2") or "").strip() != "보조"
-        ):
-            found[key] = teacher
-    people = [found[key] for key in sorted(found)]
-    if not people:
-        for row in rows:
-            name = str(row.get("teacher_name") or "").strip()
-            if name:
-                people = [{"teacher_name": name}]
-                break
-    lines: list[str] = []
-    for teacher in people:
-        name = str(teacher.get("teacher_name") or "").strip()
-        phone = str(teacher.get("phone") or "").strip()
-        text = html.escape(name)
-        if str(teacher.get("member_type2") or "").strip() == "보조":
-            text += "<sup>*</sup>"
-        text += _photo_html("teacher", name, enabled=photos, css="tree-photo")
-        if phone:
-            text += f" · {html.escape(phone)}"
-        lines.append(f'<p class="tree-member">{text}</p>')
-    return lines
-
-
-def _class_label(rows: list[dict], klass: int) -> str:
+def _class_label(rows: list[dict], klass: int, *, photos: bool = False) -> str:
     name = "미배정" if klass == UNASSIGNED_CLASS else f"{klass:02d}반"
     head = f"{name} · ({len(rows)}명)"
-    teachers = _class_teachers(rows)
+    teachers = _class_teachers(rows, photos=photos)
     if teachers:
         return f"{head} · {', '.join(teachers)}"
     return head
@@ -276,7 +249,7 @@ def _section_controls(label: str, scope: str, *, next_section: bool = False) -> 
     """제목, 사진 체크, 접기·펼치기를 한 줄로 두고 목록의 열림 상태를 돌려준다."""
     photo_key = f"tree_{scope}_photos"
     if photo_key not in st.session_state:
-        st.session_state[photo_key] = True
+        st.session_state[photo_key] = False
     title_col, photo_col, fold_col, unfold_col, _ = st.columns(
         [1, 1, 1, 1, 6],
         vertical_alignment="center",
@@ -321,13 +294,10 @@ def _render_tree(
                     for klass in sorted(classes):
                         members = classes[klass]
                         with st.expander(
-                            _class_label(members, klass),
+                            _class_label(members, klass, photos=photos),
                             expanded=opened,
                             key=f"tree_class_{generation}_{part}_{grade}_{klass}",
                         ):
-                            if photos:
-                                for line in _class_teacher_lines(members, photos=True):
-                                    st.markdown(line, unsafe_allow_html=True)
                             for member in members:
                                 st.markdown(_member_html(member, photos=photos), unsafe_allow_html=True)
     if loose:
@@ -1954,6 +1924,15 @@ def render(*, force_refresh: bool = False) -> None:
             height: 3.1rem;
             flex: 0 0 auto;
             object-fit: cover;
+            background: #fff;
+        }
+        [data-testid="stExpander"] summary img {
+            width: 2.5rem !important;
+            height: 3.1rem !important;
+            max-height: 3.1rem !important;
+            object-fit: cover;
+            vertical-align: middle;
+            margin: 0 0.2rem;
             background: #fff;
         }
         [data-testid="stExpander"] a[href$="#org-assistant"] {
