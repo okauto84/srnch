@@ -87,24 +87,22 @@ def _as_int(value: object) -> int | None:
         return None
 
 
-def _member_text(row: dict) -> str:
-    """이름구분, 성별, 연락처를 한 줄로 만든다."""
+def _member_html(row: dict, *, photos: bool = False) -> str:
+    """부서 학생 한 줄. 남학생은 파란색, 여학생은 핑크색이다.
+
+    photos면 이름 바로 옆에 학생 사진을 둔다.
+    """
     name = str(row.get("name") or "").strip()
     mark = str(row.get("name_distinct") or "").strip()
     gender = str(row.get("gender") or "").strip()
     phone = str(row.get("mobile") or row.get("phone") or "").strip()
     label = f"{name}{mark}" or "(이름 없음)"
+    text = html.escape(label)
+    text += _photo_html("student", label, enabled=photos, css="tree-photo")
     if gender:
-        label = f"{label} ({gender})"
+        text += f" ({html.escape(gender)})"
     if phone:
-        return f"{label} · {phone}"
-    return label
-
-
-def _member_html(row: dict) -> str:
-    """부서 학생 한 줄. 남학생은 파란색, 여학생은 핑크색이다."""
-    text = html.escape(_member_text(row))
-    gender = str(row.get("gender") or "").strip()
+        text += f" · {html.escape(phone)}"
     tone = ""
     if gender == "남":
         tone = " tree-member-male"
@@ -239,14 +237,19 @@ def _list_state(scope: str, fold: bool, unfold: bool) -> tuple[bool, int]:
 
 
 def _section_controls(label: str, scope: str, *, next_section: bool = False) -> tuple[bool, int]:
-    """제목과 접기·펼치기 버튼을 한 줄로 두고 목록의 열림 상태를 돌려준다."""
-    title_col, fold_col, unfold_col, _ = st.columns(
-        [1, 1, 1, 6],
+    """제목, 사진 체크, 접기·펼치기를 한 줄로 두고 목록의 열림 상태를 돌려준다."""
+    photo_key = f"tree_{scope}_photos"
+    if photo_key not in st.session_state:
+        st.session_state[photo_key] = True
+    title_col, photo_col, fold_col, unfold_col, _ = st.columns(
+        [1, 1, 1, 1, 6],
         vertical_alignment="center",
     )
     css = "tree-section-label tree-section-next" if next_section else "tree-section-label"
     with title_col:
         st.markdown(f'<p class="{css}">{label}</p>', unsafe_allow_html=True)
+    with photo_col:
+        st.checkbox("사진", key=photo_key)
     with fold_col:
         fold = st.button("접기", key=f"tree_{scope}_fold")
     with unfold_col:
@@ -254,7 +257,14 @@ def _section_controls(label: str, scope: str, *, next_section: bool = False) -> 
     return _list_state(scope, fold, unfold)
 
 
-def _render_tree(rows: list[dict], homerooms: list[dict], *, opened: bool, generation: int) -> None:
+def _render_tree(
+    rows: list[dict],
+    homerooms: list[dict],
+    *,
+    opened: bool,
+    generation: int,
+    photos: bool = False,
+) -> None:
     tree, loose = _group_rows(rows, homerooms)
     for part in sorted(tree):
         grades = tree[part]
@@ -280,7 +290,7 @@ def _render_tree(rows: list[dict], homerooms: list[dict], *, opened: bool, gener
                             key=f"tree_class_{generation}_{part}_{grade}_{klass}",
                         ):
                             for member in members:
-                                st.markdown(_member_html(member), unsafe_allow_html=True)
+                                st.markdown(_member_html(member, photos=photos), unsafe_allow_html=True)
     if loose:
         with st.expander(
             f"미배정 · ({len(loose)}명)",
@@ -288,7 +298,7 @@ def _render_tree(rows: list[dict], homerooms: list[dict], *, opened: bool, gener
             key=f"tree_loose_{generation}",
         ):
             for member in loose:
-                st.markdown(_member_html(member), unsafe_allow_html=True)
+                st.markdown(_member_html(member, photos=photos), unsafe_allow_html=True)
 
 
 def _same_year(value: object, year: int) -> bool:
@@ -319,13 +329,15 @@ def _staff_mention(row: dict) -> str:
     return f"{name}({type1})"
 
 
-def _staff_text(row: dict) -> str:
-    """운영단 한 줄. 이름 뒤에 연락처가 있으면 붙인다."""
+def _staff_html(row: dict, *, photos: bool = False) -> str:
+    """운영단 한 줄. photos면 이름 바로 옆에 교사 사진을 둔다."""
     name = str(row.get("teacher_name") or "").strip() or "(이름 없음)"
     phone = str(row.get("phone") or "").strip()
+    text = html.escape(name)
+    text += _photo_html("teacher", name, enabled=photos, css="tree-photo")
     if phone:
-        return f"{name} · {phone}"
-    return name
+        text += f" · {html.escape(phone)}"
+    return f'<p class="tree-member">{text}</p>'
 
 
 @st.cache_data(ttl=30, show_spinner=False)
@@ -393,7 +405,14 @@ def _load_team_assistants(year: int, *, force_refresh: bool = False) -> list[dic
     )
 
 
-def _render_staff(rows: list[dict], *, year: int, opened: bool, generation: int) -> None:
+def _render_staff(
+    rows: list[dict],
+    *,
+    year: int,
+    opened: bool,
+    generation: int,
+    photos: bool = False,
+) -> None:
     """유형1별로 묶어 부서 목록과 같은 펼침 목록으로 보여 준다."""
     grouped: dict[str, list[dict]] = {}
     for row in rows:
@@ -419,7 +438,7 @@ def _render_staff(rows: list[dict], *, year: int, opened: bool, generation: int)
                 subgroups.setdefault(type2, []).append(person)
             if set(subgroups) == {""}:
                 for person in subgroups[""]:
-                    st.write(_staff_text(person))
+                    st.markdown(_staff_html(person, photos=photos), unsafe_allow_html=True)
                 continue
             for sub_index, type2 in enumerate(sorted(subgroups, key=lambda value: (value == "", value))):
                 members = subgroups[type2]
@@ -429,7 +448,7 @@ def _render_staff(rows: list[dict], *, year: int, opened: bool, generation: int)
                     key=f"tree_staff_{year}_{generation}_{index}_{sub_index}",
                 ):
                     for person in members:
-                        st.write(_staff_text(person))
+                        st.markdown(_staff_html(person, photos=photos), unsafe_allow_html=True)
 
 
 def _org_node(label: str, sub: str = "", *, css: str = "", children: list[str] | None = None) -> str:
@@ -500,14 +519,25 @@ def _photo_src(kind: str, name: str) -> str:
     return f"{_PHOTO_URL}/{kind}/{quote(path.name)}"
 
 
-def _photo_html(kind: str, name: str) -> str:
-    """사진 체크가 켜져 있고 파일이 있을 때만 이름 아래 이미지를 붙인다."""
-    if not st.session_state.get("tree_org_photos"):
+def _photo_html(
+    kind: str,
+    name: str,
+    *,
+    enabled: bool | None = None,
+    css: str = "org-photo",
+) -> str:
+    """사진 체크가 켜져 있고 파일이 있을 때만 이미지를 붙인다.
+
+    enabled를 생략하면 조직도 사진 체크를 따른다.
+    """
+    if enabled is None:
+        enabled = bool(st.session_state.get("tree_org_photos"))
+    if not enabled:
         return ""
     src = _photo_src(kind, name)
     if not src:
         return ""
-    return f'<img class="org-photo" alt="" src="{src}">'
+    return f'<img class="{html.escape(css, quote=True)}" alt="" src="{src}">'
 
 
 def _org_student_html(row: dict) -> str:
@@ -1875,7 +1905,17 @@ def render(*, force_refresh: bool = False) -> None:
             line-height: 1.2;
         }
         p.tree-member {
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
             margin: 0 0 0.35rem;
+        }
+        p.tree-member .tree-photo {
+            width: 2.5rem;
+            height: 3.1rem;
+            flex: 0 0 auto;
+            object-fit: cover;
+            background: #fff;
         }
         [data-testid="stExpander"] a[href$="#org-assistant"] {
             color: inherit !important;
@@ -2130,13 +2170,15 @@ def render(*, force_refresh: bool = False) -> None:
         st.error(f"담임 목록을 불러오지 못했습니다: {exc}")
 
     opened, generation = _section_controls("부서", "dept")
+    dept_photos = bool(st.session_state.get("tree_dept_photos"))
     st.caption(f"총 {len(rows)}건")
     tree, loose = _group_rows(rows, homerooms)
     if not tree and not loose:
         st.info(f"{selected_year}년 표시할 회원과 담임이 없습니다.")
     else:
-        _render_tree(rows, homerooms, opened=opened, generation=generation)
+        _render_tree(rows, homerooms, opened=opened, generation=generation, photos=dept_photos)
     staff_opened, staff_generation = _section_controls("운영단", "staff", next_section=True)
+    staff_photos = bool(st.session_state.get("tree_staff_photos"))
     staff: list[dict] = []
     try:
         staff_year = int(selected_year)
@@ -2153,6 +2195,7 @@ def render(*, force_refresh: bool = False) -> None:
                 year=staff_year,
                 opened=staff_opened,
                 generation=staff_generation,
+                photos=staff_photos,
             )
     assistants: list[dict] = []
     try:
