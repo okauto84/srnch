@@ -301,6 +301,38 @@ def _load_staff(year: int, *, force_refresh: bool = False) -> list[dict]:
     )
 
 
+@st.cache_data(ttl=30, show_spinner=False)
+def _fetch_team_assistants(url: str, key: str, year: int) -> list[dict]:
+    """반 배정 없이 팀(유형3)에만 속한 보조(유형2) srnch_teacher 행."""
+    year = int(year)
+    response = (
+        create_client(url, key)
+        .table("srnch_teacher")
+        .select("year,teacher_name,part,grade,class,member_type2,member_type3")
+        .eq("year", year)
+        .eq("member_type2", "보조")
+        .limit(2000)
+        .execute()
+    )
+    return [
+        row
+        for row in response.data or []
+        if _same_year(row.get("year"), year)
+        and (_as_int(row.get("grade")) is None or _as_int(row.get("class")) is None)
+        and str(row.get("member_type3") or "").strip()
+    ]
+
+
+def _load_team_assistants(year: int, *, force_refresh: bool = False) -> list[dict]:
+    if force_refresh:
+        _fetch_team_assistants.clear()
+    return _fetch_team_assistants(
+        _supabase_url(_secret("SUPABASE_PROJECT")),
+        _secret("SUPABASE_KEY"),
+        year,
+    )
+
+
 def _render_staff(rows: list[dict], *, year: int, opened: bool, generation: int) -> None:
     """유형1별로 묶어 부서 목록과 같은 펼침 목록으로 보여 준다."""
     grouped: dict[str, list[dict]] = {}
@@ -370,9 +402,12 @@ def _org_class_html(klass: int, members: list[dict], *, name_lines: int) -> str:
     """반 칸. 반 이름 아래 담임(인원)을 쓰고, name_lines가 있으면 그 줄 수 높이의 사각형에 학생 이름을 둔다."""
     teachers = ", ".join(_class_teacher_labels(members))
     count = f"{teachers}({len(members)}명)" if teachers else f"{len(members)}명"
-    lead = " org-lead" if _class_has_lead(members) else ""
+    has_lead = _class_has_lead(members)
+    lead = " org-lead" if has_lead else ""
+    team = _class_team(members) if has_lead else ""
+    team_html = f'<span class="org-team">{html.escape(team)}</span>' if team else ""
     box = (
-        f'<div class="org-box{lead}"><span class="org-label">{klass}반</span>'
+        f'<div class="org-box{lead}">{team_html}<span class="org-label">{klass}반</span>'
         f'<span class="org-sub">{count}</span></div>'
     )
     if name_lines:
@@ -394,7 +429,32 @@ def _lead_groups(classes: dict[int, list[dict]]) -> list[tuple[int | None, list[
     return groups
 
 
-def _org_grade_node(grade: int, classes: dict[int, list[dict]], *, name_lines: int) -> str:
+def _team_assistant_names(assistants: list[dict], part: int, team: str) -> list[str]:
+    """팀명(유형3)이 같은 반 미배정 보조 이름. 보조에 부가 있으면 같은 부만 본다."""
+    names = {
+        str(row.get("teacher_name") or "").strip()
+        for row in assistants
+        if str(row.get("member_type3") or "").strip() == team
+        and _as_int(row.get("part")) in (None, part)
+    }
+    return sorted(name for name in names if name)
+
+
+def _org_assistant_html(names: list[str]) -> str:
+    """팀 맨 아래 '보조' 칸. 이름을 칸 안에 한 줄씩 둔다."""
+    lines = "".join(f'<span class="org-sub">{html.escape(name)}</span>' for name in names)
+    box = f'<div class="org-box org-assist"><span class="org-label">보조</span>{lines}</div>'
+    return f'<div class="org-class">{box}</div>'
+
+
+def _org_grade_node(
+    part: int,
+    grade: int,
+    classes: dict[int, list[dict]],
+    *,
+    name_lines: int,
+    assistants: list[dict],
+) -> str:
     """학년 칸 아래 팀장 반을 가지로 두고, 하위 반은 팀장 반 아래 세로로 나열한다."""
     count = sum(len(members) for members in classes.values())
     items: list[str] = []
@@ -405,6 +465,10 @@ def _org_grade_node(grade: int, classes: dict[int, list[dict]], *, name_lines: i
             f'<div class="org-stack-item">{_org_class_html(klass, classes[klass], name_lines=name_lines)}</div>'
             for klass in subs
         )
+        team = _class_team(classes[head]) if _class_has_lead(classes[head]) else ""
+        helpers = _team_assistant_names(assistants, part, team) if team else []
+        if helpers:
+            stack += f'<div class="org-stack-item">{_org_assistant_html(helpers)}</div>'
         head_html = _org_class_html(head, classes[head], name_lines=name_lines)
         stack_html = f'<div class="org-stack">{stack}</div>' if stack else ""
         items.append(f"<li>{head_html}{stack_html}</li>")
@@ -422,6 +486,20 @@ def _class_has_lead(rows: list[dict]) -> bool:
         for row in rows
         for teacher in row.get("teachers") or []
     )
+
+
+def _class_team(rows: list[dict]) -> str:
+    """반 팀장(유형2)의 팀명(srnch_teacher.member_type3)."""
+    teams = sorted(
+        {
+            str(teacher.get("member_type3") or "").strip()
+            for row in rows
+            for teacher in row.get("teachers") or []
+            if str(teacher.get("member_type2") or "").strip() == "팀장"
+        }
+        - {""}
+    )
+    return ", ".join(teams)
 
 
 def _class_teacher_names(rows: list[dict]) -> list[str]:
@@ -460,7 +538,7 @@ def _class_teacher_labels(rows: list[dict]) -> list[str]:
     return labels
 
 
-def _org_dept_nodes(rows: list[dict], *, show_names: bool) -> list[str]:
+def _org_dept_nodes(rows: list[dict], *, show_names: bool, assistants: list[dict]) -> list[str]:
     tree, loose = _group_rows(rows)
     largest = max(
         (len(members) for grades in tree.values() for classes in grades.values() for members in classes.values()),
@@ -472,7 +550,14 @@ def _org_dept_nodes(rows: list[dict], *, show_names: bool) -> list[str]:
         grades = tree[part]
         part_count = sum(len(members) for classes in grades.values() for members in classes.values())
         grade_nodes = [
-            _org_grade_node(grade, grades[grade], name_lines=name_lines) for grade in sorted(grades)
+            _org_grade_node(
+                part,
+                grade,
+                grades[grade],
+                name_lines=name_lines,
+                assistants=assistants,
+            )
+            for grade in sorted(grades)
         ]
         nodes.append(_org_node(f"유년{part}부", f"{part_count}명", children=grade_nodes))
     if loose:
@@ -498,11 +583,11 @@ def _org_staff_unit(label: str, sub: str, names: list[str], *, name_lines: int) 
 
 
 def _staff_org_name(row: dict) -> str:
-    """조직도 운영단 이름. 1부는 (1), 2부는 (2)를 붙인다."""
+    """조직도 운영단 이름. 1부는 (1부), 2부는 (2부)를 붙인다."""
     name = str(row.get("teacher_name") or "").strip() or "(이름 없음)"
     part = _as_int(row.get("part"))
     if part in (1, 2):
-        return f"{name}({part})"
+        return f"{name}({part}부)"
     return name
 
 
@@ -812,6 +897,7 @@ _ORG_CHART_CSS = """
     color: #0f3d36;
 }
 .org-box .org-label { font-weight: 700; }
+.org-box .org-team { font-weight: 800; }
 .org-box .org-sub { font-size: 0.72rem; opacity: 0.9; }
 .org-box .org-sub sup { font-size: 0.75em; line-height: 0; }
 .org-class {
@@ -886,7 +972,13 @@ _ORG_CHART_CSS = """
 """
 
 
-def _render_org_chart(rows: list[dict], staff: list[dict], *, year: int) -> None:
+def _render_org_chart(
+    rows: list[dict],
+    staff: list[dict],
+    *,
+    year: int,
+    assistants: list[dict],
+) -> None:
     """전도사님 아래 부서(부·학년·반)와 운영단(유형1·유형2)을 도형과 선으로 그린다."""
     st.markdown(_ORG_CHART_CSS, unsafe_allow_html=True)
     title_col, download_col, students_col, option_col = st.columns(
@@ -920,7 +1012,7 @@ def _render_org_chart(rows: list[dict], staff: list[dict], *, year: int) -> None
             label_visibility="collapsed",
         )
     show_names = names_option == "학생(O)"
-    dept_nodes = _org_dept_nodes(rows, show_names=show_names)
+    dept_nodes = _org_dept_nodes(rows, show_names=show_names, assistants=assistants)
     dept = _org_node("부서", f"{len(rows)}명", children=dept_nodes or None)
     staff_node = _org_node("운영단", f"{len(staff)}명", children=_org_staff_nodes(staff) or None)
     root = _org_node("전도사님", css="org-root", children=[dept, staff_node])
@@ -1165,7 +1257,12 @@ def render(*, force_refresh: bool = False) -> None:
                 opened=staff_opened,
                 generation=staff_generation,
             )
-    _render_org_chart(rows, staff, year=int(selected_year))
+    assistants: list[dict] = []
+    try:
+        assistants = _load_team_assistants(int(selected_year), force_refresh=force_refresh)
+    except Exception as exc:  # noqa: BLE001
+        st.error(f"보조 명단을 불러오지 못했습니다: {exc}")
+    _render_org_chart(rows, staff, year=int(selected_year), assistants=assistants)
     _render_chat(
         rows,
         messages_key="tree_messages",
