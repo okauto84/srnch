@@ -906,14 +906,6 @@ def _excel_phone(phone: str, *, full: bool = False) -> str:
     return raw
 
 
-def _excel_class_label(part: int, grade: int, klass: int) -> str:
-    """반 머리글. 1반은 A, 2반은 B처럼 부-학년-문자로 적는다."""
-    if klass == UNASSIGNED_CLASS:
-        return "미배정"
-    mark = chr(ord("A") + klass - 1) if 1 <= klass <= 26 else str(klass)
-    return f"{part}-{grade}-{mark}"
-
-
 def _excel_header(title: str) -> str:
     if title == "예배지원팀":
         return "예배\n지원팀"
@@ -962,31 +954,79 @@ def _excel_staff_people(rows: list[dict], lead_slots: int) -> list[tuple[str, st
     return people
 
 
-def _excel_class_people(
-    classes: dict[int, list[dict]],
-    part: int,
-    grade: int,
-) -> list[tuple[str, list[tuple[str, str, str]]]]:
-    """학년 안에서 담임 번호를 이어서 붙이고, 보조는 번호 없이 반 맨 아래에 둔다."""
-    columns: list[tuple[str, list[tuple[str, str, str]]]] = []
+def _excel_column_people(
+    class_lists: list[list[dict]],
+    extra: list[dict] | None = None,
+) -> list[tuple[str, str, str]]:
+    """팀장 반부터 하위 반 순으로 담임 번호를 붙이고, 보조는 번호 없이 그 반 뒤에 둔다."""
+    people: list[tuple[str, str, str]] = []
+    seen: set[str] = set()
     number = 0
-    for klass in sorted(classes):
-        teachers = _excel_named(_teachers_of(classes[klass]))
-        regular = [row for row in teachers if str(row.get("member_type2") or "").strip() != "보조"]
-        assistants = [row for row in teachers if str(row.get("member_type2") or "").strip() == "보조"]
+
+    def add(row: dict, numbered: bool) -> None:
+        nonlocal number
+        name = str(row.get("teacher_name") or "").strip()
+        if not name or name in seen:
+            return
+        seen.add(name)
+        if numbered:
+            number += 1
+            people.append(_excel_person(row, number))
+        else:
+            people.append(_excel_person(row))
+
+    for teachers in class_lists:
+        named = _excel_named(teachers)
+        regular = [row for row in named if str(row.get("member_type2") or "").strip() != "보조"]
+        helpers = [row for row in named if str(row.get("member_type2") or "").strip() == "보조"]
         regular.sort(
             key=lambda row: (
                 str(row.get("member_type2") or "").strip() != "팀장",
                 str(row.get("teacher_name") or ""),
             )
         )
-        assistants.sort(key=lambda row: str(row.get("teacher_name") or ""))
-        people: list[tuple[str, str, str]] = []
+        helpers.sort(key=lambda row: str(row.get("teacher_name") or ""))
         for row in regular:
-            number += 1
-            people.append(_excel_person(row, number))
-        people.extend(_excel_person(row) for row in assistants)
-        columns.append((_excel_class_label(part, grade, klass), people))
+            add(row, True)
+        for row in helpers:
+            add(row, False)
+    for row in extra or []:
+        add(row, False)
+    return people
+
+
+def _excel_homeroom_columns(
+    classes: dict[int, list[dict]],
+    part: int,
+    grade: int,
+    assistants: list[dict],
+    used_assistants: set[str],
+) -> list[tuple[str, list[tuple[str, str, str]]]]:
+    """팀장 반과 그 아래 반을 한 팀 열로 모은다. 머리글은 팀명(유형3)이다."""
+    columns: list[tuple[str, list[tuple[str, str, str]]]] = []
+    for head, subs in _lead_groups(classes):
+        if head is None:
+            for klass in subs:
+                columns.append((_class_name(klass), _excel_column_people([_teachers_of(classes[klass])])))
+            continue
+        team = _class_team(classes[head]) if _class_has_lead(classes[head]) else ""
+        klasses = [head, *subs]
+        extra: list[dict] = []
+        for row in assistants:
+            name = str(row.get("teacher_name") or "").strip()
+            if (
+                not team
+                or not name
+                or name in used_assistants
+                or str(row.get("member_type3") or "").strip() != team
+                or _as_int(row.get("part")) not in (None, part)
+                or _as_int(row.get("grade")) not in (None, grade)
+            ):
+                continue
+            extra.append(row)
+            used_assistants.add(name)
+        title = team or ("미배정" if head == UNASSIGNED_CLASS else _class_name(head))
+        columns.append((title, _excel_column_people([_teachers_of(classes[klass]) for klass in klasses], extra)))
     return columns
 
 
@@ -994,6 +1034,7 @@ def _excel_board_columns(
     rows: list[dict],
     staff: list[dict],
     homerooms: list[dict],
+    assistants: list[dict],
 ) -> list[tuple[str, list[str] | None, list[list[tuple[str, str, str]]]]]:
     """(머리글, 1부·2부 글자 또는 None, 칸별 사람 목록). 기섬부는 부를 나누지 않는다."""
     grouped: dict[str, list[dict]] = {}
@@ -1027,10 +1068,26 @@ def _excel_board_columns(
         columns.append((kind, subtitles, [_excel_staff_people(side, lead_slots) for side in sides]))
 
     tree, _loose = _group_rows(rows, homerooms)
+    homeroom_columns: list[tuple[str, list[tuple[str, str, str]], int, int]] = []
+    used_assistants: set[str] = set()
     for part in sorted(tree):
         for grade in sorted(tree[part]):
-            for label, people in _excel_class_people(tree[part][grade], part, grade):
-                columns.append((label, None, [people]))
+            for label, people in _excel_homeroom_columns(
+                tree[part][grade],
+                part,
+                grade,
+                assistants,
+                used_assistants,
+            ):
+                homeroom_columns.append((label, people, part, grade))
+    repeated = {
+        label
+        for label, _people, _part, _grade in homeroom_columns
+        if sum(item[0] == label for item in homeroom_columns) > 1
+    }
+    for label, people, part, grade in homeroom_columns:
+        title = f"{label} {part}-{grade}" if label in repeated else label
+        columns.append((title, None, [people]))
     return columns
 
 
@@ -1066,13 +1123,14 @@ def _org_board_xlsx(
     staff: list[dict],
     *,
     homerooms: list[dict],
+    assistants: list[dict] | None = None,
     year: int,
 ) -> bytes:
     """조직도 데이터 양식. 위는 이름과 전화번호, 아래는 같은 사람의 사진과 이름이다."""
     book = Workbook()
     sheet = book.active
     sheet.title = "조직도"
-    columns = _excel_board_columns(rows, staff, homerooms)
+    columns = _excel_board_columns(rows, staff, homerooms, assistants or [])
     width = sum(len(groups) for _, _, groups in columns)
     leader_count = 3
     leader_span = leader_count * 2 + (leader_count - 1)
@@ -1105,9 +1163,6 @@ def _org_board_xlsx(
             top=_excel_side(top),
             bottom=_excel_side(bottom),
         )
-
-    def edges(offset: int, count: int) -> tuple[str, str]:
-        return ("m" if offset == 0 else "", "m" if offset == count - 1 else "t")
 
     def merge(row: int, col: int, end_col: int) -> None:
         if end_col > col:
@@ -1165,47 +1220,66 @@ def _org_board_xlsx(
             sheet.add_image(picture, f"{get_column_letter(col)}4")
 
     header = 8
-    places: list[tuple[int, list[tuple[str, str, str]], str, str]] = []
+    places: list[tuple[int, list[tuple[str, str, str]]]] = []
     col = first
-    for title_text, subtitles, groups in columns:
-        count = len(groups)
-        for offset in range(count):
-            left, right = edges(offset, count)
-            top_value = _excel_header(title_text) if offset == 0 else ""
-            paint(header, col + offset, top_value, font_head, left, right, "m", "t")
-            if subtitles:
-                paint(header + 1, col + offset, subtitles[offset], font_head, left, right, "t", "t")
-            else:
-                paint(header + 1, col + offset, "", font_head, left, right, "", "t")
-        if subtitles:
-            merge(header, col, col + count - 1)
-        else:
-            sheet.merge_cells(start_row=header, start_column=col, end_row=header + 1, end_column=col)
-        for offset, people in enumerate(groups):
-            left, right = edges(offset, count)
-            places.append((col + offset, people, left, right))
-        col += count
+    for _title_text, _subtitles, groups in columns:
+        for people in groups:
+            places.append((col, people))
+            col += 1
 
-    depth = max((len(people) for _, people, _, _ in places), default=0)
+    def paint_band(top_row: int) -> None:
+        """부·팀 칸은 굵은 테두리로 감싼다. 1부와 2부도 각각 굵은 칸이다."""
+        band_col = first
+        for title_text, subtitles, groups in columns:
+            count = len(groups)
+            for offset in range(count):
+                title = _excel_header(title_text) if offset == 0 else ""
+                if subtitles:
+                    left = "m" if offset == 0 else ""
+                    right = "m" if offset == count - 1 else ""
+                    paint(top_row, band_col + offset, title, font_head, left, right, "m", "m")
+                    paint(top_row + 1, band_col + offset, subtitles[offset], font_head, "m", "m", "", "m")
+                else:
+                    paint(top_row, band_col + offset, title, font_head, "m", "m", "m", "")
+                    paint(top_row + 1, band_col + offset, "", font_head, "m", "m", "", "m")
+            if subtitles:
+                merge(top_row, band_col, band_col + count - 1)
+            else:
+                sheet.merge_cells(
+                    start_row=top_row,
+                    start_column=band_col,
+                    end_row=top_row + 1,
+                    end_column=band_col,
+                )
+            band_col += count
+
+    paint_band(header)
+    depth = max((len(people) for _, people in places), default=0)
 
     def contact_rows(index: int) -> tuple[int, int]:
         if index == 0:
             return header + 2, header + 3
         return header + 5 + (index - 1) * 2, header + 6 + (index - 1) * 2
 
+    def card_edges(index: int, count: int) -> tuple[str, str]:
+        last = count <= 1 or index >= count - 1
+        top = "" if index == 0 else ("m" if index == 1 else "t")
+        bottom = "m" if index == 0 or last else "t"
+        return top, bottom
+
     def draw_contact(index: int) -> None:
         name_row, phone_row = contact_rows(index)
-        top = "t" if index == 0 else ("m" if index == 1 else "t")
-        bottom = "m" if index == 0 else "t"
-        for place, people, left, right in places:
+        for place, people in places:
             if index >= len(people):
                 if index == 0:
-                    paint(name_row, place, "", font_name, left, right, top, "")
-                    paint(phone_row, place, "", font_phone, left, right, "", bottom)
+                    top, bottom = card_edges(index, 0)
+                    paint(name_row, place, "", font_name, "m", "m", top, "")
+                    paint(phone_row, place, "", font_phone, "m", "m", "", bottom)
                 continue
+            top, bottom = card_edges(index, len(people))
             label, phone, _photo = people[index]
-            paint(name_row, place, label, font_name, left, right, top, "")
-            paint(phone_row, place, _excel_phone(phone), font_phone, left, right, "", bottom)
+            paint(name_row, place, label, font_name, "m", "m", top, "")
+            paint(phone_row, place, _excel_phone(phone), font_phone, "m", "m", "", bottom)
 
     if depth:
         draw_contact(0)
@@ -1214,27 +1288,7 @@ def _org_board_xlsx(
     contact_end = contact_rows(depth - 1)[1] if depth else header + 1
     photo_header = contact_end + 3
 
-    col = first
-    for title_text, subtitles, groups in columns:
-        count = len(groups)
-        for offset in range(count):
-            left, right = edges(offset, count)
-            top_value = _excel_header(title_text) if offset == 0 else ""
-            paint(photo_header, col + offset, top_value, font_head, left, right, "m", "t")
-            if subtitles:
-                paint(photo_header + 1, col + offset, subtitles[offset], font_head, left, right, "t", "t")
-            else:
-                paint(photo_header + 1, col + offset, "", font_head, left, right, "", "t")
-        if subtitles:
-            merge(photo_header, col, col + count - 1)
-        else:
-            sheet.merge_cells(
-                start_row=photo_header,
-                start_column=col,
-                end_row=photo_header + 1,
-                end_column=col,
-            )
-        col += count
+    paint_band(photo_header)
 
     def photo_rows(index: int) -> tuple[int, int]:
         if index == 0:
@@ -1245,17 +1299,17 @@ def _org_board_xlsx(
     for index in range(depth):
         photo_row, name_row = photo_rows(index)
         sheet.row_dimensions[photo_row].height = 51
-        top = "t" if index == 0 else ("m" if index == 1 else "t")
-        bottom = "m" if index == 0 else "t"
-        for place, people, left, right in places:
+        for place, people in places:
             if index >= len(people):
                 if index == 0:
-                    paint(photo_row, place, "", font_name, left, right, top, "")
-                    paint(name_row, place, "", font_name, left, right, "", bottom)
+                    top, bottom = card_edges(index, 0)
+                    paint(photo_row, place, "", font_name, "m", "m", top, "")
+                    paint(name_row, place, "", font_name, "m", "m", "", bottom)
                 continue
+            top, bottom = card_edges(index, len(people))
             label, _phone, photo_name = people[index]
-            paint(photo_row, place, "", font_name, left, right, top, "")
-            paint(name_row, place, label, font_name, left, right, "", bottom)
+            paint(photo_row, place, "", font_name, "m", "m", top, "")
+            paint(name_row, place, label, font_name, "m", "m", "", bottom)
             picture = _excel_picture(photo_name, 46, 60, buffers)
             if picture is not None:
                 sheet.add_image(picture, f"{get_column_letter(place)}{photo_row}")
@@ -1290,6 +1344,7 @@ def _org_chart_xlsx(
     homerooms: list[dict] = (),
     students: bool = False,
     year: int | None = None,
+    assistants: list[dict] | None = None,
 ) -> bytes:
     """조직도 엑셀. 기본은 반편성 양식이고, students면 학생 이름이 있는 기존 양식이다."""
     if not students:
@@ -1297,6 +1352,7 @@ def _org_chart_xlsx(
             rows,
             staff,
             homerooms=homerooms,
+            assistants=assistants,
             year=int(year or DEFAULT_YEAR),
         )
     book = Workbook()
@@ -1600,7 +1656,7 @@ def _render_org_chart(
     with download_col:
         st.download_button(
             "엑셀",
-            data=_org_chart_xlsx(rows, staff, homerooms=homerooms, year=year),
+            data=_org_chart_xlsx(rows, staff, homerooms=homerooms, assistants=assistants, year=year),
             file_name=f"조직도_{year}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="tree_org_download",
