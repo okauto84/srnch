@@ -75,9 +75,6 @@
       font-weight: 600;
       margin-left: 1px;
     }
-    .cell.team-lead {
-      border-width: 3px;
-    }
     .cell {
       background: var(--cell);
       min-height: 58px;
@@ -133,6 +130,16 @@
     .cell.no-member {
       border-style: dashed;
       border-color: #d9a441;
+    }
+    .cell.team-lead,
+    .cell.team-lead.selected,
+    .cell.team-lead.drop,
+    .cell.team-lead.no-teacher,
+    .cell.team-lead.no-teacher.selected,
+    .cell.team-lead.no-teacher.drop,
+    .cell.team-lead.no-member {
+      border-width: 3px;
+      border-color: #1f4e89;
     }
     .cell.no-member .teacher { color: #9a6a12; }
     .empty-note {
