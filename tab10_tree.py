@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import base64
 import html
 import re
 from io import BytesIO
 from pathlib import Path
+from urllib.parse import quote
 
 import streamlit as st
 from openpyxl import Workbook
-from PIL import Image
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from supabase import create_client
 
@@ -29,6 +28,7 @@ _STAFF_TYPE_ORDER = [name for name in TEACHER_TYPE_OPTIONS if name != "담임"]
 _PHOTO_ROOT = Path(__file__).resolve().parent / "photo"
 _PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp"}
 _PHOTO_ALPHA_RE = re.compile(r"[A-Za-z]")
+_PHOTO_URL = "https://github.com/okauto84/srnch/blob/main/photo"
 
 PRE_PROMPT = """# 역할
 저는 어린이를 교육하는 교사로써, 부서 학생 명단과 운영단 명단을 함께 보고 한국어로 답변하는 선생님.
@@ -482,39 +482,12 @@ def _photo_paths(kind: str) -> list[str]:
     )
 
 
-def _rgb_image(image: Image.Image) -> Image.Image:
-    if image.mode in ("RGBA", "LA") or (image.mode == "P" and "transparency" in image.info):
-        rgba = image.convert("RGBA")
-        background = Image.new("RGB", rgba.size, (255, 255, 255))
-        background.paste(rgba, mask=rgba.getchannel("A"))
-        return background
-    return image.convert("RGB")
-
-
-@st.cache_data(show_spinner=False)
-def _photo_data_uri(file_name: str, mtime_ns: int) -> str:
-    """file_name은 알파벳·확장자가 포함된 실제 경로다. 그 파일을 열어 화면에 붙인다."""
-    path = Path(file_name)
-    if not path.is_file() or path.stat().st_mtime_ns != mtime_ns:
-        return ""
-    with Image.open(path) as image:
-        frame = _rgb_image(image)
-        frame.thumbnail((96, 120))
-        buffer = BytesIO()
-        frame.save(buffer, format="JPEG", quality=72)
-    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
-    return f"data:image/jpeg;base64,{encoded}"
-
-
 def _photo_src(kind: str, name: str) -> str:
-    """한글 이름으로 photo/teacher(또는 student)의 실제 파일을 연다."""
+    """한글 이름으로 고른 실제 파일명(알파벳·확장자 포함)의 GitHub 주소."""
     path = _choose_photo([Path(file_name) for file_name in _photo_paths(kind)], name)
-    if path is None or not path.is_file() or not path.suffix:
+    if path is None or not path.suffix:
         return ""
-    try:
-        return _photo_data_uri(str(path), path.stat().st_mtime_ns)
-    except Exception:
-        return ""
+    return f"{_PHOTO_URL}/{kind}/{quote(path.name)}?raw=true"
 
 
 def _photo_html(kind: str, name: str) -> str:
@@ -1199,9 +1172,9 @@ def _render_org_chart(
 ) -> None:
     """전도사님 아래 부서(부·학년·반)와 운영단(유형1·유형2)을 도형과 선으로 그린다."""
     st.markdown(_ORG_CHART_CSS, unsafe_allow_html=True)
-    title_col, download_col, students_col, radio_col, photo_col, _option_pad = st.columns(
-        [1, 1, 1.3, 2.4, 1.1, 3],
-        vertical_alignment="center",
+    title_col, download_col, students_col, radio_col, _option_pad = st.columns(
+        [1, 1, 1.3, 2.4, 4],
+        vertical_alignment="top",
     )
     with title_col:
         st.markdown('<p class="tree-section-label tree-section-next">조직도</p>', unsafe_allow_html=True)
@@ -1229,8 +1202,6 @@ def _render_org_chart(
             horizontal=True,
             label_visibility="collapsed",
         )
-    with photo_col:
-        st.markdown('<span class="org-photo-toggle"></span>', unsafe_allow_html=True)
         st.checkbox("사진", key="tree_org_photos")
     show_names = names_option == "학생(O)"
     dept_nodes = _org_dept_nodes(
@@ -1354,6 +1325,18 @@ def render(*, force_refresh: bool = False) -> None:
         [data-testid="stElementContainer"]:has(.tree-section-label) {
             margin-bottom: 0 !important;
         }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label):has([data-testid="stRadio"]) {
+            align-items: flex-start !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label):has([data-testid="stRadio"]) > [data-testid="stColumn"] {
+            align-self: flex-start !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"]:has([data-testid="stRadio"]) [data-testid="stVerticalBlock"] {
+            flex-direction: column !important;
+            align-items: flex-start !important;
+            justify-content: flex-start !important;
+            gap: 0.15rem !important;
+        }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) {
             align-items: center !important;
             flex-wrap: nowrap !important;
@@ -1380,15 +1363,6 @@ def render(*, force_refresh: bool = False) -> None:
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"]:last-child {
             flex: 1 1 auto !important;
-        }
-        [data-testid="stElementContainer"]:has(.org-photo-toggle) {
-            display: none !important;
-        }
-        [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"]:has(.org-photo-toggle) {
-            flex: 0 0 4.8rem !important;
-            width: 4.8rem !important;
-            min-width: 4.8rem !important;
-            overflow: visible !important;
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stCheckbox"] {
             display: flex !important;
@@ -1421,6 +1395,13 @@ def render(*, force_refresh: bool = False) -> None:
             justify-content: center !important;
             align-items: center !important;
             gap: 0 !important;
+            height: auto !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.tree-section-label) > [data-testid="stColumn"]:has([data-testid="stRadio"]) [data-testid="stVerticalBlock"] {
+            flex-direction: column !important;
+            align-items: flex-start !important;
+            justify-content: flex-start !important;
+            gap: 0.15rem !important;
             height: auto !important;
         }
         [data-testid="stHorizontalBlock"]:has(.tree-section-label) [data-testid="stElementContainer"],
