@@ -688,7 +688,7 @@ def _staff_type2_key(value: str) -> tuple:
 
 
 def _org_staff_nodes(staff: list[dict]) -> list[str]:
-    """유형1 아래 부(part)를 나누고, 부마다 팀장·부장 칸과 명단을 둔다."""
+    """유형1(부·팀) 바로 아래 단에 부(part) 상자를 두고, 그 아래 팀장·부장 칸과 명단을 둔다."""
     grouped: dict[str, list[dict]] = {}
     for row in staff:
         kind = str(row.get("member_type1") or "").strip() or "미지정"
@@ -706,9 +706,7 @@ def _org_staff_nodes(staff: list[dict]) -> list[str]:
             part_box = (
                 f'<div class="org-box"><span class="org-label">{html.escape(label)}</span></div>'
             )
-            parts.append(
-                f'<li>{part_box}<div class="org-stack"><div class="org-stack-item">{unit}</div></div></li>'
-            )
+            parts.append(f"<li>{part_box}<ul><li>{unit}</li></ul></li>")
         box = (
             f'<div class="org-box"><span class="org-label">{html.escape(kind)}</span>'
             f'<span class="org-sub">{len(people)}명</span></div>'
