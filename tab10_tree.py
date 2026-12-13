@@ -653,29 +653,16 @@ def _staff_part_sort(part: int | None) -> tuple:
     return (0, part)
 
 
-def _org_staff_part_unit(kind: str, people: list[dict]) -> str:
-    """팀장·부장 칸(팀명칭, 이름, 인원) 아래에 나머지 명단을 둔다."""
-    leads = [row for row in people if _staff_is_lead(row)]
-    others = [row for row in people if not _staff_is_lead(row)]
-    lead_names = ", ".join(
-        _staff_person_name(row)
-        for row in sorted(leads, key=_staff_person_name)
-    )
-    lines = [f'<span class="org-label">{html.escape(kind)}</span>']
-    if lead_names:
-        lines.append(f'<span class="org-sub">{html.escape(lead_names)}</span>')
-    lines.append(f'<span class="org-sub">{len(people)}명</span>')
-    tone = " org-lead" if leads else ""
-    box = f'<div class="org-box{tone}">{"".join(lines)}</div>'
-    roster = sorted(
-        others,
+def _staff_roster(people: list[dict]) -> list[str]:
+    """부 명단. 이름 옆에 역할2를 괄호로 붙인다."""
+    ordered = sorted(
+        people,
         key=lambda row: (
             _staff_type2_key(str(row.get("member_type2") or "").strip()),
             _staff_person_name(row),
         ),
     )
-    names = [_staff_role_label(row) for row in roster]
-    return f'<div class="org-staff-unit">{box}{_org_names_box(names, len(names))}</div>'
+    return [_staff_role_label(row) for row in ordered]
 
 
 def _staff_type2_key(value: str) -> tuple:
@@ -688,7 +675,7 @@ def _staff_type2_key(value: str) -> tuple:
 
 
 def _org_staff_nodes(staff: list[dict]) -> list[str]:
-    """유형1(부·팀) 바로 아래 단에 부(part) 상자를 두고, 그 아래 팀장·부장 칸과 명단을 둔다."""
+    """부·팀 칸(팀장 이름과 전체 인원) 아래 부(part) 칸을 두고, 그 아래 명단을 둔다."""
     grouped: dict[str, list[dict]] = {}
     for row in staff:
         kind = str(row.get("member_type1") or "").strip() or "미지정"
@@ -699,17 +686,26 @@ def _org_staff_nodes(staff: list[dict]) -> list[str]:
         by_part: dict[int | None, list[dict]] = {}
         for row in people:
             by_part.setdefault(_as_int(row.get("part")), []).append(row)
+        rosters = {part: _staff_roster(rows) for part, rows in by_part.items()}
+        name_lines = max((len(names) for names in rosters.values()), default=1)
         parts: list[str] = []
         for part in sorted(by_part, key=_staff_part_sort):
             label = _staff_part_label(part)
-            unit = _org_staff_part_unit(kind, by_part[part])
+            count = len(by_part[part])
             part_box = (
-                f'<div class="org-box"><span class="org-label">{html.escape(label)}</span></div>'
+                f'<div class="org-box"><span class="org-label">{html.escape(label)}</span>'
+                f'<span class="org-sub">({count}명)</span></div>'
             )
-            parts.append(f"<li>{part_box}<ul><li>{unit}</li></ul></li>")
+            unit = f'<div class="org-staff-unit">{part_box}{_org_names_box(rosters[part], name_lines)}</div>'
+            parts.append(f"<li>{unit}</li>")
+        leads = [row for row in people if _staff_is_lead(row)]
+        lead_names = ", ".join(
+            _staff_person_name(row) for row in sorted(leads, key=_staff_person_name)
+        )
+        head = f"{lead_names}({len(people)}명)" if lead_names else f"({len(people)}명)"
         box = (
             f'<div class="org-box"><span class="org-label">{html.escape(kind)}</span>'
-            f'<span class="org-sub">{len(people)}명</span></div>'
+            f'<span class="org-sub">{html.escape(head)}</span></div>'
         )
         nodes.append(f'<li>{box}<ul>{"".join(parts)}</ul></li>')
     return nodes
