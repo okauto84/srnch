@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import base64
 import html
 import re
 from io import BytesIO
 from pathlib import Path
 
 import streamlit as st
-from streamlit import runtime
 from openpyxl import Workbook
+from PIL import Image
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from supabase import create_client
 
@@ -28,14 +29,6 @@ _STAFF_TYPE_ORDER = [name for name in TEACHER_TYPE_OPTIONS if name != "담임"]
 _PHOTO_ROOT = Path(__file__).resolve().parent / "photo"
 _PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp"}
 _PHOTO_ALPHA_RE = re.compile(r"[A-Za-z]")
-_PHOTO_MIME = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".bmp": "image/bmp",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-}
 
 PRE_PROMPT = """# 역할
 저는 어린이를 교육하는 교사로써, 부서 학생 명단과 운영단 명단을 함께 보고 한국어로 답변하는 선생님.
@@ -451,17 +444,21 @@ def _org_leaf(label: str, names: list[str]) -> str:
 
 
 def _photo_key(text: str) -> str:
-    """파일명·이름에서 알파벳만 빼고 비교한다."""
-    return _PHOTO_ALPHA_RE.sub("", str(text or "")).strip()
+    """이름 비교용. 영문과 확장자는 빼고 한글만 남긴다."""
+    stem = Path(str(text or "").strip()).stem
+    return _PHOTO_ALPHA_RE.sub("", stem).strip()
 
 
 def _choose_photo(paths: list[Path], name: str) -> Path | None:
-    """같은 이름이면 파일명 그대로를 먼저, 없으면 알파벳을 뺀 파일명을 고른다."""
+    """한글만 맞춰 고르되, 돌려주는 경로는 알파벳과 확장자가 있는 실제 파일이다.
+
+    예: 이름 강경희 → photo/teacher/강경희B.png
+    """
     raw = str(name or "").strip()
     key = _photo_key(raw)
     if not key:
         return None
-    matched = [path for path in paths if _photo_key(path.stem) == key]
+    matched = [path for path in paths if _photo_key(path.name) == key and path.suffix]
     if not matched:
         return None
     exact = [path for path in matched if path.stem == raw]
@@ -485,23 +482,37 @@ def _photo_paths(kind: str) -> list[str]:
     )
 
 
-def _photo_src(kind: str, name: str) -> str:
-    """사진 파일을 앱이 서빙하는 주소로 등록한다.
+def _rgb_image(image: Image.Image) -> Image.Image:
+    if image.mode in ("RGBA", "LA") or (image.mode == "P" and "transparency" in image.info):
+        rgba = image.convert("RGBA")
+        background = Image.new("RGB", rgba.size, (255, 255, 255))
+        background.paste(rgba, mask=rgba.getchannel("A"))
+        return background
+    return image.convert("RGB")
 
-    media_file_manager라는 전역 객체는 이 Streamlit에 없다.
-    그 임포트가 실패하면 주소가 빈 문자열이 되어, 사진 체크가 켜져도 이미지가 빠진다.
-    """
-    path = _choose_photo([Path(file_name) for file_name in _photo_paths(kind)], name)
-    if path is None or not runtime.exists():
+
+@st.cache_data(show_spinner=False)
+def _photo_data_uri(file_name: str, mtime_ns: int) -> str:
+    """file_name은 알파벳·확장자가 포함된 실제 경로다. 그 파일을 열어 화면에 붙인다."""
+    path = Path(file_name)
+    if not path.is_file() or path.stat().st_mtime_ns != mtime_ns:
         return ""
-    mime = _PHOTO_MIME.get(path.suffix.lower(), "image/jpeg")
+    with Image.open(path) as image:
+        frame = _rgb_image(image)
+        frame.thumbnail((96, 120))
+        buffer = BytesIO()
+        frame.save(buffer, format="JPEG", quality=72)
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return f"data:image/jpeg;base64,{encoded}"
+
+
+def _photo_src(kind: str, name: str) -> str:
+    """한글 이름으로 photo/teacher(또는 student)의 실제 파일을 연다."""
+    path = _choose_photo([Path(file_name) for file_name in _photo_paths(kind)], name)
+    if path is None or not path.is_file() or not path.suffix:
+        return ""
     try:
-        return runtime.get_instance().media_file_mgr.add(
-            str(path),
-            mime,
-            f"org-photo-{kind}-{path.name}",
-            file_name=path.name,
-        )
+        return _photo_data_uri(str(path), path.stat().st_mtime_ns)
     except Exception:
         return ""
 
