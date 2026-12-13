@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import base64
 import html
+import re
 from io import BytesIO
+from pathlib import Path
 
 import streamlit as st
 from openpyxl import Workbook
@@ -22,6 +25,17 @@ from tab11_student import (
 from tab20_teacher import TEACHER_TYPE_OPTIONS
 
 _STAFF_TYPE_ORDER = [name for name in TEACHER_TYPE_OPTIONS if name != "담임"]
+_PHOTO_ROOT = Path(__file__).resolve().parent / "photo"
+_PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp"}
+_PHOTO_ALPHA_RE = re.compile(r"[A-Za-z]")
+_PHOTO_MIME = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".bmp": "image/bmp",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+}
 
 PRE_PROMPT = """# 역할
 저는 어린이를 교육하는 교사로써, 부서 학생 명단과 운영단 명단을 함께 보고 한국어로 답변하는 선생님.
@@ -436,12 +450,72 @@ def _org_leaf(label: str, names: list[str]) -> str:
     return f'<li><div class="org-box">{"".join(lines)}</div></li>'
 
 
+def _photo_key(text: str) -> str:
+    """파일명·이름에서 알파벳만 빼고 비교한다."""
+    return _PHOTO_ALPHA_RE.sub("", str(text or "")).strip()
+
+
+def _choose_photo(paths: list[Path], name: str) -> Path | None:
+    """같은 이름이면 파일명 그대로를 먼저, 없으면 알파벳을 뺀 파일명을 고른다."""
+    raw = str(name or "").strip()
+    key = _photo_key(raw)
+    if not key:
+        return None
+    matched = [path for path in paths if _photo_key(path.stem) == key]
+    if not matched:
+        return None
+    exact = [path for path in matched if path.stem == raw]
+    if exact:
+        return exact[0]
+    bare = [path for path in matched if path.stem == key]
+    if bare:
+        return bare[0]
+    return sorted(matched, key=lambda path: (len(path.stem), path.name.lower()))[0]
+
+
+@st.cache_data(show_spinner=False)
+def _photo_paths(kind: str) -> list[str]:
+    folder = _PHOTO_ROOT / kind
+    if not folder.is_dir():
+        return []
+    return sorted(
+        str(path)
+        for path in folder.iterdir()
+        if path.is_file() and path.suffix.lower() in _PHOTO_EXTS
+    )
+
+
+@st.cache_data(show_spinner=False)
+def _photo_src(kind: str, name: str) -> str:
+    path = _choose_photo([Path(file_name) for file_name in _photo_paths(kind)], name)
+    if path is None:
+        return ""
+    mime = _PHOTO_MIME.get(path.suffix.lower(), "image/jpeg")
+    encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+    return f"data:{mime};base64,{encoded}"
+
+
+def _photo_html(kind: str, name: str) -> str:
+    """사진 체크가 켜져 있고 파일이 있을 때만 이름 아래 이미지를 붙인다."""
+    if not st.session_state.get("tree_org_photos"):
+        return ""
+    src = _photo_src(kind, name)
+    if not src:
+        return ""
+    return f'<img class="org-photo" alt="" src="{src}">'
+
+
 def _org_student_html(row: dict) -> str:
     name = str(row.get("name") or "").strip()
     mark = str(row.get("name_distinct") or "").strip()
     gender = str(row.get("gender") or "").strip()
     tone = {"남": " org-male", "여": " org-female"}.get(gender, "")
-    return f'<span class="org-student{tone}">{html.escape(f"{name}{mark}" or "(이름 없음)")}</span>'
+    label = f"{name}{mark}" or "(이름 없음)"
+    photo = _photo_html("student", label)
+    return (
+        f'<span class="org-student{tone}">'
+        f'<span class="org-person-name">{html.escape(label)}</span>{photo}</span>'
+    )
 
 
 def _org_class_html(klass: int, members: list[dict], *, name_lines: int) -> str:
@@ -452,13 +526,21 @@ def _org_class_html(klass: int, members: list[dict], *, name_lines: int) -> str:
     lead = " org-lead" if has_lead else ""
     team = _class_team(members) if has_lead else ""
     team_html = f'<span class="org-team">{html.escape(team)}</span>' if team else ""
+    teacher_photos = "".join(
+        _photo_html("teacher", name) for name in _class_teacher_names(members)
+    )
+    photos_html = f'<span class="org-photos">{teacher_photos}</span>' if teacher_photos else ""
     box = (
         f'<div class="org-box{lead}">{team_html}<span class="org-label">{_class_name(klass)}</span>'
-        f'<span class="org-sub">{count}</span></div>'
+        f'<span class="org-sub">{count}</span>{photos_html}</div>'
     )
     if name_lines:
         names = "".join(_org_student_html(member) for member in members)
-        box += f'<div class="org-names org-names-fixed" style="--name-lines: {name_lines};">{names}</div>'
+        photo_class = " org-names-photos" if st.session_state.get("tree_org_photos") else ""
+        box += (
+            f'<div class="org-names org-names-fixed{photo_class}" '
+            f'style="--name-lines: {name_lines};">{names}</div>'
+        )
     return f'<div class="org-class">{box}</div>'
 
 
@@ -494,8 +576,12 @@ def _team_assistant_names(assistants: list[dict], part: int, team: str) -> list[
 
 
 def _org_assistant_html(names: list[str]) -> str:
-    """팀 맨 아래 '보조' 칸. 이름을 칸 안에 한 줄씩 둔다."""
-    lines = "".join(f'<span class="org-sub">{html.escape(name)}</span>' for name in names)
+    """팀 맨 아래 '보조' 칸. 이름을 칸 안에 한 줄씩 두고, 사진이 있으면 이름 아래에 둔다."""
+    lines = "".join(
+        f'<span class="org-sub org-person"><span class="org-person-name">{html.escape(name)}</span>'
+        f'{_photo_html("teacher", name)}</span>'
+        for name in names
+    )
     box = f'<div class="org-box org-assist"><span class="org-label">보조</span>{lines}</div>'
     return f'<div class="org-class">{box}</div>'
 
@@ -622,12 +708,15 @@ def _org_dept_nodes(
     return nodes
 
 
-def _org_names_box(names: list[str], name_lines: int) -> str:
-    """이름을 파란 칸 아래 흰 상자에 한 줄씩 두고, name_lines 줄 높이로 맞춘다."""
-    if not names:
+def _org_names_box(lines: list[str], name_lines: int) -> str:
+    """이름 HTML을 파란 칸 아래 흰 상자에 한 줄씩 두고, name_lines 줄 높이로 맞춘다."""
+    if not lines:
         return ""
-    lines = "".join(f'<span class="org-student">{html.escape(name)}</span>' for name in names)
-    return f'<div class="org-names org-names-fixed" style="--name-lines: {name_lines};">{lines}</div>'
+    photo_class = " org-names-photos" if st.session_state.get("tree_org_photos") else ""
+    return (
+        f'<div class="org-names org-names-fixed{photo_class}" '
+        f'style="--name-lines: {name_lines};">{"".join(lines)}</div>'
+    )
 
 
 def _staff_person_name(row: dict) -> str:
@@ -654,7 +743,7 @@ def _staff_part_sort(part: int | None) -> tuple:
 
 
 def _staff_roster(people: list[dict]) -> list[str]:
-    """부 명단. 이름 옆에 역할2를 괄호로 붙인다."""
+    """부 명단 HTML. 이름 옆에 역할2를 붙이고, 사진이 있으면 이름 아래에 둔다."""
     ordered = sorted(
         people,
         key=lambda row: (
@@ -662,7 +751,14 @@ def _staff_roster(people: list[dict]) -> list[str]:
             _staff_person_name(row),
         ),
     )
-    return [_staff_role_label(row) for row in ordered]
+    lines: list[str] = []
+    for row in ordered:
+        name = _staff_person_name(row)
+        lines.append(
+            f'<span class="org-student"><span class="org-person-name">{html.escape(_staff_role_label(row))}</span>'
+            f'{_photo_html("teacher", name)}</span>'
+        )
+    return lines
 
 
 def _staff_type2_key(value: str) -> tuple:
@@ -703,9 +799,14 @@ def _org_staff_nodes(staff: list[dict]) -> list[str]:
             _staff_person_name(row) for row in sorted(leads, key=_staff_person_name)
         )
         head = f"{lead_names}({len(people)}명)" if lead_names else f"({len(people)}명)"
+        lead_photos = "".join(
+            _photo_html("teacher", _staff_person_name(row))
+            for row in sorted(leads, key=_staff_person_name)
+        )
+        photos_html = f'<span class="org-photos">{lead_photos}</span>' if lead_photos else ""
         box = (
             f'<div class="org-box org-lead"><span class="org-label">{html.escape(kind)}</span>'
-            f'<span class="org-sub">{html.escape(head)}</span></div>'
+            f'<span class="org-sub">{html.escape(head)}</span>{photos_html}</div>'
         )
         nodes.append(f'<li>{box}<ul>{"".join(parts)}</ul></li>')
     return nodes
@@ -1033,9 +1134,35 @@ _ORG_CHART_CSS = """
     box-sizing: border-box;
 }
 .org-staff-unit .org-box { min-width: 5.5rem; }
-.org-student { white-space: nowrap; }
+.org-student {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    white-space: nowrap;
+}
 .org-student.org-male { color: #1565c0; }
 .org-student.org-female { color: #e23d84; }
+.org-names.org-names-photos.org-names-fixed { height: auto; }
+.org-photos {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.15rem;
+    margin-top: 0.15rem;
+}
+.org-photo {
+    display: block;
+    width: 2.5rem;
+    height: 3.1rem;
+    object-fit: cover;
+    margin-top: 0.12rem;
+    background: #fff;
+}
+.org-sub.org-person {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
 </style>
 """
 
@@ -1073,13 +1200,17 @@ def _render_org_chart(
             key="tree_org_download_students",
         )
     with option_col:
-        names_option = st.radio(
-            "학생 이름",
-            options=["학생(O)", "학생(X)"],
-            key="tree_org_names_short",
-            horizontal=True,
-            label_visibility="collapsed",
-        )
+        radio_col, photo_col = st.columns([2.2, 1], vertical_alignment="center")
+        with radio_col:
+            names_option = st.radio(
+                "학생 이름",
+                options=["학생(O)", "학생(X)"],
+                key="tree_org_names_short",
+                horizontal=True,
+                label_visibility="collapsed",
+            )
+        with photo_col:
+            st.checkbox("사진", key="tree_org_photos")
     show_names = names_option == "학생(O)"
     dept_nodes = _org_dept_nodes(
         rows,
