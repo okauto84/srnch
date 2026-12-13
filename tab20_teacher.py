@@ -13,6 +13,7 @@ YEAR_OPTIONS = (2026, 2027)
 DEFAULT_YEAR = 2027
 TEACHER_TYPE_OPTIONS = ("담임", "기섬부", "행정팀", "찬양팀", "새친구팀", "사랑팀", "예배지원팀", "공과팀")
 GRID_TYPE_OPTIONS = ("전체", *TEACHER_TYPE_OPTIONS)
+GRID_PART_ALL = "전체"
 GRID_COLUMNS = (
     ("year", "연도"),
     ("part", "부"),
@@ -774,6 +775,16 @@ def _queue_selected_row(rows: list[dict], selected: list[int]) -> None:
     st.rerun()
 
 
+def _grid_part_options(rows: list[dict]) -> list[str]:
+    """데이터 영역 부 필터. 해당 연도에 있는 부만 고를 수 있다."""
+    parts = {
+        number
+        for row in rows
+        if (number := _parse_positive_int(row.get("part"))) is not None
+    }
+    return [GRID_PART_ALL, *[str(part) for part in sorted(parts)]]
+
+
 def render() -> None:
     """담임 정보 입력과 연도별 목록."""
     _apply_form_overrides()
@@ -870,7 +881,8 @@ def render() -> None:
             line-height: 1.2;
             white-space: nowrap;
         }
-        [data-testid="stElementContainer"]:has(.data-type-filter) {
+        [data-testid="stElementContainer"]:has(.data-type-filter),
+        [data-testid="stElementContainer"]:has(.data-part-filter) {
             display: none !important;
         }
         [data-testid="stHorizontalBlock"]:has(.data-filter-label) {
@@ -883,6 +895,12 @@ def render() -> None:
         [data-testid="stHorizontalBlock"]:has(.data-filter-label) [data-testid="stMarkdownContainer"] {
             margin-bottom: 0;
         }
+        [data-testid="stColumn"]:has(.data-part-filter) {
+            flex: 0 0 4.2rem !important;
+            width: 4.2rem !important;
+            min-width: 4.2rem !important;
+            max-width: 4.2rem !important;
+        }
         [data-testid="stColumn"]:has(.data-type-filter) {
             flex: 0 0 6.4rem !important;
             width: 6.4rem !important;
@@ -893,9 +911,11 @@ def render() -> None:
             flex: 0 0 auto !important;
             width: auto !important;
         }
+        [data-testid="stColumn"]:has(.data-part-filter) [data-testid="stVerticalBlock"],
         [data-testid="stColumn"]:has(.data-type-filter) [data-testid="stVerticalBlock"] {
             gap: 0 !important;
         }
+        [data-testid="stColumn"]:has(.data-part-filter) [data-testid="stSelectbox"] [data-baseweb="select"] > div,
         [data-testid="stColumn"]:has(.data-type-filter) [data-testid="stSelectbox"] [data-baseweb="select"] > div {
             min-height: 1.55rem !important;
             height: 1.55rem !important;
@@ -903,6 +923,7 @@ def render() -> None:
             padding-bottom: 0 !important;
             font-size: 0.78rem !important;
         }
+        [data-testid="stColumn"]:has(.data-part-filter) [data-testid="stSelectbox"] [data-baseweb="select"] span,
         [data-testid="stColumn"]:has(.data-type-filter) [data-testid="stSelectbox"] [data-baseweb="select"] span {
             font-size: 0.78rem !important;
             line-height: 1.2 !important;
@@ -911,12 +932,34 @@ def render() -> None:
         """,
         unsafe_allow_html=True,
     )
-    title_col, type_label_col, type_col, _ = st.columns(
-        [0.7, 0.45, 0.7, 5],
+    try:
+        fetched = _fetch_teachers(int(selected_year), version)
+    except Exception as exc:  # noqa: BLE001
+        st.error(f"담임 목록을 불러오지 못했습니다: {exc}")
+        fetched = None
+
+    part_options = _grid_part_options(fetched or [])
+    if st.session_state.get("teacher_grid_part") not in part_options:
+        st.session_state["teacher_grid_part"] = GRID_PART_ALL
+
+    title_col, part_label_col, part_col, type_label_col, type_col, _ = st.columns(
+        [0.7, 0.28, 0.5, 0.45, 0.7, 4.2],
         vertical_alignment="center",
     )
     with title_col:
         st.markdown('<p class="data-filter-label">데이터</p>', unsafe_allow_html=True)
+    with part_label_col:
+        st.markdown('<p class="data-type-label">부</p>', unsafe_allow_html=True)
+    with part_col:
+        st.markdown('<span class="data-part-filter"></span>', unsafe_allow_html=True)
+        part_filter = st.selectbox(
+            "부",
+            options=part_options,
+            key="teacher_grid_part",
+            label_visibility="collapsed",
+            accept_new_options=False,
+            filter_mode=None,
+        )
     with type_label_col:
         st.markdown('<p class="data-type-label">유형1</p>', unsafe_allow_html=True)
     with type_col:
@@ -932,13 +975,15 @@ def render() -> None:
             filter_mode=None,
         )
 
-    try:
-        rows = _fetch_teachers(int(selected_year), version)
-    except Exception as exc:  # noqa: BLE001
-        st.error(f"담임 목록을 불러오지 못했습니다: {exc}")
-        rows = None
-
+    rows = fetched
     if rows is not None:
+        if part_filter != GRID_PART_ALL:
+            wanted_part = int(part_filter)
+            rows = [
+                row
+                for row in rows
+                if _parse_positive_int(row.get("part")) == wanted_part
+            ]
         if type_filter != "전체":
             rows = [
                 row
@@ -947,7 +992,15 @@ def render() -> None:
             ]
 
     if rows is not None and not rows:
-        st.info(f"{selected_year}년 {type_filter} 데이터가 없습니다.")
+        if part_filter == GRID_PART_ALL and type_filter == "전체":
+            scope = "전체"
+        elif part_filter == GRID_PART_ALL:
+            scope = type_filter
+        elif type_filter == "전체":
+            scope = f"{part_filter}부"
+        else:
+            scope = f"{part_filter}부 {type_filter}"
+        st.info(f"{selected_year}년 {scope} 데이터가 없습니다.")
     elif rows:
         labels = [label for _key, label in GRID_COLUMNS]
         generation = int(st.session_state.get("teacher_grid_generation", 0))
@@ -960,7 +1013,7 @@ def render() -> None:
             column_order=labels,
             on_select="rerun",
             selection_mode="single-row",
-            key=f"teacher_grid_{selected_year}_{type_filter}_{generation}",
+            key=f"teacher_grid_{selected_year}_{part_filter}_{type_filter}_{generation}",
             column_config={
                 label: st.column_config.TextColumn(
                     label,
