@@ -542,8 +542,23 @@ def _choose_student_photo(paths: list[Path], photo_name: object) -> Path | None:
     return sorted(matched, key=lambda path: path.suffix.lower())[0]
 
 
+def _photo_dir_token(kind: str) -> tuple[int, int]:
+    """폴더 안 사진이 바뀌면 캐시가 이전 파일명을 계속 쓰지 않게 한다."""
+    folder = _PHOTO_ROOT / kind
+    if not folder.is_dir():
+        return (0, 0)
+    files = [
+        path
+        for path in folder.iterdir()
+        if path.is_file() and path.suffix.lower() in _PHOTO_EXTS
+    ]
+    latest = max((path.stat().st_mtime_ns for path in files), default=0)
+    return (len(files), latest)
+
+
 @st.cache_data(show_spinner=False)
-def _photo_paths(kind: str) -> list[str]:
+def _photo_paths(kind: str, token: tuple[int, int]) -> list[str]:
+    del token
     folder = _PHOTO_ROOT / kind
     if not folder.is_dir():
         return []
@@ -555,19 +570,25 @@ def _photo_paths(kind: str) -> list[str]:
 
 
 def _photo_src(kind: str, name: object) -> str:
-    """교사 사진은 한글 이름, 학생 사진은 이름+이름구분과 같은 파일명의 이미지 주소.
+    """사진 주소. 학생은 교사 주소에서 마지막 경로 teacher만 student로 바꾼다.
 
+    예: .../photo/teacher/강경희B.png
+        .../photo/student/고승아A.jpg
     blob 페이지 주소는 그림이 아니라 HTML이라 칸만 생기고 사진이 깨진다.
     """
-    paths = [Path(file_name) for file_name in _photo_paths(kind)]
-    path = (
+    folder = "student" if kind == "student" else "teacher"
+    paths = [Path(file_name) for file_name in _photo_paths(folder, _photo_dir_token(folder))]
+    chosen = (
         _choose_student_photo(paths, name)
-        if kind == "student"
+        if folder == "student"
         else _choose_photo(paths, str(name or ""))
     )
-    if path is None or not path.suffix:
+    if chosen is None or not chosen.suffix:
         return ""
-    return f"{_PHOTO_URL}/{kind}/{quote(path.name)}"
+    src = f"{_PHOTO_URL}/teacher/{quote(chosen.name)}"
+    if folder == "student":
+        return src.replace("/teacher/", "/student/", 1)
+    return src
 
 
 def _org_photo_enabled(kind: str) -> bool:
@@ -1243,8 +1264,9 @@ def _excel_picture(
     *,
     kind: str = "teacher",
 ) -> XLImage | None:
-    paths = [Path(file_name) for file_name in _photo_paths(kind)]
-    path = _choose_student_photo(paths, name) if kind == "student" else _choose_photo(paths, name)
+    folder = "student" if kind == "student" else "teacher"
+    paths = [Path(file_name) for file_name in _photo_paths(folder, _photo_dir_token(folder))]
+    path = _choose_student_photo(paths, name) if folder == "student" else _choose_photo(paths, name)
     if path is None or not path.is_file():
         return None
     try:
