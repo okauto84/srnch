@@ -245,20 +245,42 @@ def _list_state(scope: str, fold: bool, unfold: bool) -> tuple[bool, int]:
     return opened, generation
 
 
-def _section_controls(label: str, scope: str, *, next_section: bool = False) -> tuple[bool, int]:
-    """제목, 사진 체크, 접기·펼치기를 한 줄로 두고 목록의 열림 상태를 돌려준다."""
-    photo_key = f"tree_{scope}_photos"
-    if photo_key not in st.session_state:
-        st.session_state[photo_key] = False
-    title_col, photo_col, fold_col, unfold_col, _ = st.columns(
-        [1, 1, 1, 1, 6],
-        vertical_alignment="center",
-    )
+def _section_controls(
+    label: str,
+    scope: str,
+    *,
+    next_section: bool = False,
+    students: bool = True,
+) -> tuple[bool, int]:
+    """제목, 사진 체크, 접기·펼치기를 한 줄로 두고 목록의 열림 상태를 돌려준다.
+
+    처음에는 교사 사진만 켜 둔다. students가 없으면 학생 사진 체크는 두지 않는다.
+    """
+    teacher_key = f"tree_{scope}_teacher_photos"
+    student_key = f"tree_{scope}_student_photos"
+    if teacher_key not in st.session_state:
+        st.session_state[teacher_key] = True
+    if students and student_key not in st.session_state:
+        st.session_state[student_key] = False
+    if students:
+        title_col, teacher_col, student_col, fold_col, unfold_col, _ = st.columns(
+            [1, 1, 1, 1, 1, 5],
+            vertical_alignment="center",
+        )
+    else:
+        title_col, teacher_col, fold_col, unfold_col, _ = st.columns(
+            [1, 1, 1, 1, 6],
+            vertical_alignment="center",
+        )
+        student_col = None
     css = "tree-section-label tree-section-next" if next_section else "tree-section-label"
     with title_col:
         st.markdown(f'<p class="{css}">{label}</p>', unsafe_allow_html=True)
-    with photo_col:
-        st.checkbox("사진", key=photo_key)
+    with teacher_col:
+        st.checkbox("교사사진", key=teacher_key)
+    if student_col is not None:
+        with student_col:
+            st.checkbox("학생사진", key=student_key)
     with fold_col:
         fold = st.button("접기", key=f"tree_{scope}_fold")
     with unfold_col:
@@ -272,7 +294,8 @@ def _render_tree(
     *,
     opened: bool,
     generation: int,
-    photos: bool = False,
+    teacher_photos: bool = False,
+    student_photos: bool = False,
 ) -> None:
     tree, loose = _group_rows(rows, homerooms)
     for part in sorted(tree):
@@ -294,12 +317,15 @@ def _render_tree(
                     for klass in sorted(classes):
                         members = classes[klass]
                         with st.expander(
-                            _class_label(members, klass, photos=photos),
+                            _class_label(members, klass, photos=teacher_photos),
                             expanded=opened,
                             key=f"tree_class_{generation}_{part}_{grade}_{klass}",
                         ):
                             for member in members:
-                                st.markdown(_member_html(member, photos=photos), unsafe_allow_html=True)
+                                st.markdown(
+                                    _member_html(member, photos=student_photos),
+                                    unsafe_allow_html=True,
+                                )
     if loose:
         with st.expander(
             f"미배정 · ({len(loose)}명)",
@@ -307,7 +333,7 @@ def _render_tree(
             key=f"tree_loose_{generation}",
         ):
             for member in loose:
-                st.markdown(_member_html(member, photos=photos), unsafe_allow_html=True)
+                st.markdown(_member_html(member, photos=student_photos), unsafe_allow_html=True)
 
 
 def _same_year(value: object, year: int) -> bool:
@@ -541,6 +567,13 @@ def _photo_src(kind: str, name: object) -> str:
     return f"{_PHOTO_URL}/{kind}/{quote(path.name)}"
 
 
+def _org_photo_enabled(kind: str) -> bool:
+    """조직도 사진 체크. 처음에는 교사 사진만 켜져 있다."""
+    if kind == "student":
+        return bool(st.session_state.get("tree_org_student_photos"))
+    return bool(st.session_state.get("tree_org_teacher_photos", True))
+
+
 def _photo_html(
     kind: str,
     name: object,
@@ -550,10 +583,10 @@ def _photo_html(
 ) -> str:
     """사진 체크가 켜져 있고 파일이 있을 때만 이미지를 붙인다.
 
-    enabled를 생략하면 조직도 사진 체크를 따른다.
+    enabled를 생략하면 조직도의 교사·학생 사진 체크를 따른다.
     """
     if enabled is None:
-        enabled = bool(st.session_state.get("tree_org_photos"))
+        enabled = _org_photo_enabled(kind)
     if not enabled:
         return ""
     src = _photo_src(kind, name)
@@ -593,7 +626,7 @@ def _org_class_html(klass: int, members: list[dict], *, name_lines: int) -> str:
     )
     if name_lines:
         names = "".join(_org_student_html(member) for member in members)
-        photo_class = " org-names-photos" if st.session_state.get("tree_org_photos") else ""
+        photo_class = " org-names-photos" if _org_photo_enabled("student") else ""
         box += (
             f'<div class="org-names org-names-fixed{photo_class}" '
             f'style="--name-lines: {name_lines};">{names}</div>'
@@ -769,7 +802,7 @@ def _org_names_box(lines: list[str], name_lines: int) -> str:
     """이름 HTML을 파란 칸 아래 흰 상자에 한 줄씩 두고, name_lines 줄 높이로 맞춘다."""
     if not lines:
         return ""
-    photo_class = " org-names-photos" if st.session_state.get("tree_org_photos") else ""
+    photo_class = " org-names-photos" if _org_photo_enabled("teacher") else ""
     return (
         f'<div class="org-names org-names-fixed{photo_class}" '
         f'style="--name-lines: {name_lines};">{"".join(lines)}</div>'
@@ -1262,10 +1295,11 @@ def _org_board_xlsx(
     homerooms: list[dict],
     assistants: list[dict] | None = None,
     year: int,
-    photos: bool = True,
+    teacher_photos: bool = True,
+    student_photos: bool = False,
     students: bool = False,
 ) -> bytes:
-    """조직도 데이터 양식. 위는 이름과 전화번호, 사진은 photos일 때만 넣는다.
+    """조직도 데이터 양식. 위는 이름과 전화번호, 사진은 켠 종류만 넣는다.
 
     students면 각 반 선생님 아래에 순번과 학생 이름을 붙인다.
     """
@@ -1348,7 +1382,7 @@ def _org_board_xlsx(
         paint(4, col, "", font_name, "m", "", "", "")
         paint(4, col + 1, "", font_name, "", "m", "", "")
         merge(4, col, col + 1)
-        sheet.row_dimensions[4].height = 51 if photos else 16
+        sheet.row_dimensions[4].height = 51 if teacher_photos else 16
         phone_text = _excel_phone(phone, full=True)
         if phone_text:
             paint(5, col, name, font_name, "m", "", "", "")
@@ -1363,7 +1397,7 @@ def _org_board_xlsx(
             paint(6, col, "", font_name, "m", "", "", "m")
             paint(6, col + 1, "", font_name, "", "m", "", "m")
             sheet.merge_cells(start_row=5, start_column=col, end_row=6, end_column=col + 1)
-        if photos and photo_name:
+        if teacher_photos and photo_name:
             picture = _excel_picture(photo_name, 100, 64, buffers)
             if picture is not None:
                 sheet.add_image(picture, f"{get_column_letter(col)}4")
@@ -1436,7 +1470,7 @@ def _org_board_xlsx(
             draw_contact(index)
     contact_end = contact_rows(depth - 1)[1] if depth else header + 1
     last_row = contact_end
-    if photos:
+    if teacher_photos or student_photos:
         photo_header = contact_end + 3
         paint_band(photo_header)
 
@@ -1460,7 +1494,12 @@ def _org_board_xlsx(
                 label, _phone, photo_name, photo_kind = people[index]
                 paint(photo_row, place, "", font_name, "m", "m", top, "")
                 paint(name_row, place, label, font_name, "m", "m", "", bottom)
-                picture = _excel_picture(photo_name, 46, 60, buffers, kind=photo_kind)
+                show_photo = student_photos if photo_kind == "student" else teacher_photos
+                picture = (
+                    _excel_picture(photo_name, 46, 60, buffers, kind=photo_kind)
+                    if show_photo and photo_name
+                    else None
+                )
                 if picture is not None:
                     sheet.add_image(picture, f"{get_column_letter(place)}{photo_row}")
             last_row = name_row
@@ -1495,7 +1534,8 @@ def _org_chart_xlsx(
     students: bool = False,
     year: int | None = None,
     assistants: list[dict] | None = None,
-    photos: bool = True,
+    teacher_photos: bool = True,
+    student_photos: bool = False,
 ) -> bytes:
     """조직도 엑셀. 반편성 양식이고, students면 반 선생님 아래에 학생을 둔다."""
     return _org_board_xlsx(
@@ -1504,7 +1544,8 @@ def _org_chart_xlsx(
         homerooms=homerooms,
         assistants=assistants,
         year=int(year or DEFAULT_YEAR),
-        photos=photos,
+        teacher_photos=teacher_photos,
+        student_photos=student_photos,
         students=students,
     )
 
@@ -1788,9 +1829,12 @@ def _render_org_chart(
 ) -> None:
     """전도사님 아래 부서(부·학년·반)와 운영단(유형1·유형2)을 도형과 선으로 그린다."""
     st.markdown(_ORG_CHART_CSS, unsafe_allow_html=True)
-    if "tree_org_photos" not in st.session_state:
-        st.session_state["tree_org_photos"] = True
-    photos_on = bool(st.session_state["tree_org_photos"])
+    if "tree_org_teacher_photos" not in st.session_state:
+        st.session_state["tree_org_teacher_photos"] = True
+    if "tree_org_student_photos" not in st.session_state:
+        st.session_state["tree_org_student_photos"] = False
+    teacher_photos = bool(st.session_state["tree_org_teacher_photos"])
+    student_photos = bool(st.session_state["tree_org_student_photos"])
     title_col, download_col, students_col, photo_col, radio_col, _option_pad = st.columns(
         [1, 1, 1.4, 1, 2.6, 3],
         vertical_alignment="center",
@@ -1809,7 +1853,8 @@ def _render_org_chart(
                 homerooms=homerooms,
                 assistants=assistants,
                 year=year,
-                photos=photos_on,
+                teacher_photos=teacher_photos,
+                student_photos=student_photos,
             ),
             file_name=f"조직도_{year}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -1825,14 +1870,16 @@ def _render_org_chart(
                 assistants=assistants,
                 year=year,
                 students=True,
-                photos=photos_on,
+                teacher_photos=teacher_photos,
+                student_photos=student_photos,
             ),
             file_name=f"조직도(학생포함)_{year}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="tree_org_download_students",
         )
     with photo_col:
-        st.checkbox("사진", key="tree_org_photos")
+        st.checkbox("교사사진", key="tree_org_teacher_photos")
+        st.checkbox("학생사진", key="tree_org_student_photos")
     with radio_col:
         names_option = st.radio(
             "학생 이름",
@@ -2128,6 +2175,17 @@ def render(*, force_refresh: bool = False) -> None:
             grid-row: 2;
             justify-content: flex-start !important;
         }
+        [data-testid="stHorizontalBlock"]:has(.org-toolbar) > [data-testid="stColumn"]:nth-child(4) [data-testid="stVerticalBlock"] {
+            flex-direction: row !important;
+            flex-wrap: nowrap !important;
+            align-items: center !important;
+            justify-content: flex-start !important;
+            gap: 0.75rem !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.org-toolbar) > [data-testid="stColumn"]:nth-child(4) [data-testid="stElementContainer"] {
+            width: auto !important;
+            flex: 0 0 auto !important;
+        }
         [data-testid="stHorizontalBlock"]:has(.org-toolbar) > [data-testid="stColumn"]:nth-child(5) {
             grid-column: 2 / 4;
             grid-row: 2;
@@ -2204,15 +2262,23 @@ def render(*, force_refresh: bool = False) -> None:
         st.error(f"담임 목록을 불러오지 못했습니다: {exc}")
 
     opened, generation = _section_controls("부서", "dept")
-    dept_photos = bool(st.session_state.get("tree_dept_photos"))
+    dept_teacher_photos = bool(st.session_state.get("tree_dept_teacher_photos"))
+    dept_student_photos = bool(st.session_state.get("tree_dept_student_photos"))
     st.caption(f"총 {len(rows)}건")
     tree, loose = _group_rows(rows, homerooms)
     if not tree and not loose:
         st.info(f"{selected_year}년 표시할 회원과 담임이 없습니다.")
     else:
-        _render_tree(rows, homerooms, opened=opened, generation=generation, photos=dept_photos)
-    staff_opened, staff_generation = _section_controls("운영단", "staff", next_section=True)
-    staff_photos = bool(st.session_state.get("tree_staff_photos"))
+        _render_tree(
+            rows,
+            homerooms,
+            opened=opened,
+            generation=generation,
+            teacher_photos=dept_teacher_photos,
+            student_photos=dept_student_photos,
+        )
+    staff_opened, staff_generation = _section_controls("운영단", "staff", next_section=True, students=False)
+    staff_photos = bool(st.session_state.get("tree_staff_teacher_photos"))
     staff: list[dict] = []
     try:
         staff_year = int(selected_year)
