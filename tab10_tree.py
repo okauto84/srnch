@@ -98,7 +98,7 @@ def _member_html(row: dict, *, photos: bool = False) -> str:
     phone = str(row.get("mobile") or row.get("phone") or "").strip()
     label = f"{name}{mark}" or "(이름 없음)"
     text = html.escape(label)
-    text += _photo_html("student", label, enabled=photos, css="tree-photo")
+    text += _photo_html("student", row.get("id"), enabled=photos, css="tree-photo")
     if gender:
         text += f" ({html.escape(gender)})"
     if phone:
@@ -505,6 +505,18 @@ def _choose_photo(paths: list[Path], name: str) -> Path | None:
     return sorted(matched, key=lambda path: (len(path.stem), path.name.lower()))[0]
 
 
+def _choose_id_photo(paths: list[Path], member_id: object) -> Path | None:
+    """파일명(확장자 제외)이 학생 id와 같은 사진만 고른다. 예: 53423 → 53423.jpg"""
+    number = _as_int(member_id)
+    if number is None:
+        return None
+    key = str(number)
+    matched = [path for path in paths if path.stem == key and path.suffix]
+    if not matched:
+        return None
+    return sorted(matched, key=lambda path: path.suffix.lower())[0]
+
+
 @st.cache_data(show_spinner=False)
 def _photo_paths(kind: str) -> list[str]:
     folder = _PHOTO_ROOT / kind
@@ -517,12 +529,13 @@ def _photo_paths(kind: str) -> list[str]:
     )
 
 
-def _photo_src(kind: str, name: str) -> str:
-    """한글 이름으로 고른 실제 파일명(알파벳·확장자 포함)의 이미지 주소.
+def _photo_src(kind: str, name: object) -> str:
+    """교사 사진은 한글 이름, 학생 사진은 id와 같은 파일명의 이미지 주소.
 
     blob 페이지 주소는 그림이 아니라 HTML이라 칸만 생기고 사진이 깨진다.
     """
-    path = _choose_photo([Path(file_name) for file_name in _photo_paths(kind)], name)
+    paths = [Path(file_name) for file_name in _photo_paths(kind)]
+    path = _choose_id_photo(paths, name) if kind == "student" else _choose_photo(paths, str(name or ""))
     if path is None or not path.suffix:
         return ""
     return f"{_PHOTO_URL}/{kind}/{quote(path.name)}"
@@ -530,7 +543,7 @@ def _photo_src(kind: str, name: str) -> str:
 
 def _photo_html(
     kind: str,
-    name: str,
+    name: object,
     *,
     enabled: bool | None = None,
     css: str = "org-photo",
@@ -555,8 +568,7 @@ def _org_student_html(row: dict) -> str:
     gender = str(row.get("gender") or "").strip()
     tone = {"남": " org-male", "여": " org-female"}.get(gender, "")
     label = f"{name}{mark}" or "(이름 없음)"
-    member_id = _as_int(row.get("id"))
-    photo = _photo_html("student", "" if member_id is None else str(member_id))
+    photo = _photo_html("student", row.get("id"))
     return (
         f'<span class="org-student{tone}">'
         f'<span class="org-person-name">{html.escape(label)}</span>{photo}</span>'
@@ -1197,7 +1209,8 @@ def _excel_picture(
     *,
     kind: str = "teacher",
 ) -> XLImage | None:
-    path = _choose_photo([Path(file_name) for file_name in _photo_paths(kind)], name)
+    paths = [Path(file_name) for file_name in _photo_paths(kind)]
+    path = _choose_id_photo(paths, name) if kind == "student" else _choose_photo(paths, name)
     if path is None or not path.is_file():
         return None
     try:
