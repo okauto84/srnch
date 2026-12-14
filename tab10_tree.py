@@ -98,7 +98,7 @@ def _member_html(row: dict, *, photos: bool = False) -> str:
     phone = str(row.get("mobile") or row.get("phone") or "").strip()
     label = f"{name}{mark}" or "(이름 없음)"
     text = html.escape(label)
-    text += _photo_html("student", row.get("id"), enabled=photos, css="tree-photo")
+    text += _photo_html("student", f"{name}{mark}", enabled=photos, css="tree-photo")
     if gender:
         text += f" ({html.escape(gender)})"
     if phone:
@@ -531,12 +531,11 @@ def _choose_photo(paths: list[Path], name: str) -> Path | None:
     return sorted(matched, key=lambda path: (len(path.stem), path.name.lower()))[0]
 
 
-def _choose_id_photo(paths: list[Path], member_id: object) -> Path | None:
-    """파일명(확장자 제외)이 학생 id와 같은 사진만 고른다. 예: 53423 → 53423.jpg"""
-    number = _as_int(member_id)
-    if number is None:
+def _choose_student_photo(paths: list[Path], photo_name: object) -> Path | None:
+    """파일명(확장자 제외)이 이름+이름구분과 같은 사진만 고른다. 예: 고승아A → 고승아A.jpg"""
+    key = str(photo_name or "").strip()
+    if not key:
         return None
-    key = str(number)
     matched = [path for path in paths if path.stem == key and path.suffix]
     if not matched:
         return None
@@ -556,12 +555,16 @@ def _photo_paths(kind: str) -> list[str]:
 
 
 def _photo_src(kind: str, name: object) -> str:
-    """교사 사진은 한글 이름, 학생 사진은 id와 같은 파일명의 이미지 주소.
+    """교사 사진은 한글 이름, 학생 사진은 이름+이름구분과 같은 파일명의 이미지 주소.
 
     blob 페이지 주소는 그림이 아니라 HTML이라 칸만 생기고 사진이 깨진다.
     """
     paths = [Path(file_name) for file_name in _photo_paths(kind)]
-    path = _choose_id_photo(paths, name) if kind == "student" else _choose_photo(paths, str(name or ""))
+    path = (
+        _choose_student_photo(paths, name)
+        if kind == "student"
+        else _choose_photo(paths, str(name or ""))
+    )
     if path is None or not path.suffix:
         return ""
     return f"{_PHOTO_URL}/{kind}/{quote(path.name)}"
@@ -601,7 +604,7 @@ def _org_student_html(row: dict) -> str:
     gender = str(row.get("gender") or "").strip()
     tone = {"남": " org-male", "여": " org-female"}.get(gender, "")
     label = f"{name}{mark}" or "(이름 없음)"
-    photo = _photo_html("student", row.get("id"))
+    photo = _photo_html("student", f"{name}{mark}")
     return (
         f'<span class="org-student{tone}">'
         f'<span class="org-person-name">{html.escape(label)}</span>{photo}</span>'
@@ -1022,13 +1025,11 @@ def _excel_person(row: dict, number: int | None = None) -> tuple[str, str, str, 
 
 
 def _excel_student(row: dict, number: int) -> tuple[str, str, str, str]:
-    """반 학생. 순번과 이름을 붙이고 사진은 photo/student/{id}에서 찾는다."""
+    """반 학생. 순번과 이름을 붙이고 사진은 photo/student/{이름}{이름구분}에서 찾는다."""
     name = str(row.get("name") or "").strip()
     mark = str(row.get("name_distinct") or "").strip()
     shown = f"{name}{mark}" or "(이름 없음)"
-    member_id = _as_int(row.get("id"))
-    photo_name = "" if member_id is None else str(member_id)
-    return f"{number} {shown}", "", photo_name, "student"
+    return f"{number} {shown}", "", f"{name}{mark}", "student"
 
 
 def _excel_staff_parts(rows: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -1243,7 +1244,7 @@ def _excel_picture(
     kind: str = "teacher",
 ) -> XLImage | None:
     paths = [Path(file_name) for file_name in _photo_paths(kind)]
-    path = _choose_id_photo(paths, name) if kind == "student" else _choose_photo(paths, name)
+    path = _choose_student_photo(paths, name) if kind == "student" else _choose_photo(paths, name)
     if path is None or not path.is_file():
         return None
     try:
