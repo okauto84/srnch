@@ -224,6 +224,18 @@
       cursor: grab;
       border-radius: 4px;
       touch-action: none;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .chip-photo {
+      display: block;
+      width: 2.5rem;
+      height: 3.1rem;
+      object-fit: cover;
+      margin-top: 2px;
+      background: #fff;
+      pointer-events: none;
     }
     .chip .sex,
     .ghost .sex {
@@ -244,8 +256,8 @@
     .ghost.male { color: #1565c0; }
     .chip.female,
     .ghost.female { color: #e23d84; }
-    .chip.dup,
-    .ghost.dup {
+    .chip.dup .chip-name,
+    .ghost.dup .chip-name {
       text-decoration: underline;
       text-underline-offset: 2px;
     }
@@ -258,6 +270,9 @@
       top: 0;
       z-index: 30;
       pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
       padding: 3px 7px;
       border-radius: 8px;
       background: #fff;
@@ -504,20 +519,36 @@
     }
 
     function fillName(el, item) {
-      el.replaceChildren(document.createTextNode(item.label || ""));
+      const name = document.createElement("span");
+      name.className = "chip-name";
+      name.appendChild(document.createTextNode(item.label || ""));
       const level = String(item.level || "").trim();
       if (level) {
         const mark = document.createElement("span");
         mark.className = "level";
         mark.textContent = "(" + level + ")";
-        el.appendChild(mark);
+        name.appendChild(mark);
       }
       if (item.gender === "남" || item.gender === "여") {
         const mark = document.createElement("sup");
         mark.className = "sex";
         mark.textContent = item.gender;
-        el.appendChild(mark);
+        name.appendChild(mark);
       }
+      el.replaceChildren(name);
+      const src = String(item.photo || "");
+      if (!src) return;
+      const img = document.createElement("img");
+      img.className = "chip-photo";
+      img.alt = "";
+      img.draggable = false;
+      img.src = src;
+      img.addEventListener("error", function () {
+        img.remove();
+        frameHeight = 0;
+        requestAnimationFrame(fit);
+      });
+      el.appendChild(img);
     }
 
     function toneClass(item) {
@@ -675,6 +706,7 @@
           dept: Number(member.dept),
           grade: Number(member.grade),
           klass: Number(member.klass),
+          photo: String(member.photo || ""),
           deleted: false,
         });
         original.set(id, Number(member.dept) + "-" + Number(member.grade) + "-" + Number(member.klass));

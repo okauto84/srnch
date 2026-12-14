@@ -7,6 +7,7 @@ import json
 import re
 from datetime import date
 from pathlib import Path
+from urllib.parse import quote
 
 import streamlit as st
 import streamlit.components.v1 as components
@@ -64,6 +65,9 @@ _ORG_BOARD = components.declare_component(
     "org_board",
     path=str(Path(__file__).resolve().parent / "components" / "org_board"),
 )
+_PHOTO_ROOT = Path(__file__).resolve().parent / "photo"
+_PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp"}
+_PHOTO_URL = "https://raw.githubusercontent.com/okauto84/srnch/main/photo"
 
 COLUMN_WIDTHS = {
     "이름": 90,
@@ -508,6 +512,28 @@ def _format_children_group(template: str, dept: int, grade: int, klass: int) -> 
     return text
 
 
+@st.cache_data(show_spinner=False)
+def _student_photo_files() -> dict[str, str]:
+    """photo/student에서 파일명(확장자 제외)이 학생 id인 사진을 고른다."""
+    folder = _PHOTO_ROOT / "student"
+    if not folder.is_dir():
+        return {}
+    found: dict[str, str] = {}
+    for path in sorted(folder.iterdir(), key=lambda item: item.suffix.lower()):
+        if not path.is_file() or path.suffix.lower() not in _PHOTO_EXTS:
+            continue
+        found.setdefault(path.stem, path.name)
+    return found
+
+
+def _student_photo_src(member_id: int) -> str:
+    """교사 사진과 같은 주소에서 마지막 경로만 student로 바꾼다."""
+    name = _student_photo_files().get(str(member_id), "")
+    if not name:
+        return ""
+    return f"{_PHOTO_URL}/student/{quote(name)}"
+
+
 def _class_columns(klasses: set[int]) -> list[int]:
     if not klasses:
         return []
@@ -616,6 +642,7 @@ def _org_spec(
             "grade": item["grade"],
             "klass": item["klass"],
             "dup": pair_counts[item["pair"]] > 1,
+            "photo": _student_photo_src(item["id"]),
         }
         for item in pending
     ]
@@ -653,7 +680,7 @@ def _org_spec(
 
 def _org_signature(year: int, spec: dict) -> str:
     parts = [
-        f"{item['id']}:{item['dept']}-{item['grade']}-{item['klass']}:{item.get('level') or ''}"
+        f"{item['id']}:{item['dept']}-{item['grade']}-{item['klass']}:{item.get('level') or ''}:{item.get('photo') or ''}"
         for item in spec["members"]
     ]
     teacher_parts = [
