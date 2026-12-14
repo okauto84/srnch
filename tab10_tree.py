@@ -555,7 +555,8 @@ def _org_student_html(row: dict) -> str:
     gender = str(row.get("gender") or "").strip()
     tone = {"남": " org-male", "여": " org-female"}.get(gender, "")
     label = f"{name}{mark}" or "(이름 없음)"
-    photo = _photo_html("student", label)
+    member_id = _as_int(row.get("id"))
+    photo = _photo_html("student", "" if member_id is None else str(member_id))
     return (
         f'<span class="org-student{tone}">'
         f'<span class="org-person-name">{html.escape(label)}</span>{photo}</span>'
@@ -976,11 +977,13 @@ def _excel_person(row: dict, number: int | None = None) -> tuple[str, str, str, 
 
 
 def _excel_student(row: dict, number: int) -> tuple[str, str, str, str]:
-    """반 학생. 순번과 이름을 붙이고 사진은 학생 폴더에서 찾는다."""
+    """반 학생. 순번과 이름을 붙이고 사진은 photo/student/{id}에서 찾는다."""
     name = str(row.get("name") or "").strip()
     mark = str(row.get("name_distinct") or "").strip()
     shown = f"{name}{mark}" or "(이름 없음)"
-    return f"{number} {shown}", "", name, "student"
+    member_id = _as_int(row.get("id"))
+    photo_name = "" if member_id is None else str(member_id)
+    return f"{number} {shown}", "", photo_name, "student"
 
 
 def _excel_staff_parts(rows: list[dict]) -> tuple[list[dict], list[dict]]:
