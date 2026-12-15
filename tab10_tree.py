@@ -628,12 +628,15 @@ def _org_student_html(row: dict) -> str:
     photo = _photo_html("student", f"{name}{mark}")
     return (
         f'<span class="org-student{tone}">'
-        f'<span class="org-person-name">{html.escape(label)}</span>{photo}</span>'
+        f'{photo}<span class="org-person-name">{html.escape(label)}</span></span>'
     )
 
 
 def _org_class_html(klass: int, members: list[dict], *, name_lines: int) -> str:
-    """반 칸. 반 이름 아래 담임(인원)을 쓰고, name_lines가 있으면 그 줄 수 높이의 사각형에 학생 이름을 둔다."""
+    """반 칸. 반 이름 아래 담임 사진을 두고 그 아래에 담임(인원)을 쓴다.
+
+    name_lines가 있으면 그 줄 수 높이의 사각형에 학생을 두고, 사진은 이름 위에 둔다.
+    """
     teachers = ", ".join(_class_teacher_labels(members))
     count = f"{teachers}({len(members)}명)" if teachers else f"{len(members)}명"
     has_lead = _class_has_lead(members)
@@ -646,7 +649,7 @@ def _org_class_html(klass: int, members: list[dict], *, name_lines: int) -> str:
     photos_html = f'<span class="org-photos">{teacher_photos}</span>' if teacher_photos else ""
     box = (
         f'<div class="org-box{lead}">{team_html}<span class="org-label">{_class_name(klass)}</span>'
-        f'<span class="org-sub">{count}</span>{photos_html}</div>'
+        f'{photos_html}<span class="org-sub">{count}</span></div>'
     )
     if name_lines:
         names = "".join(_org_student_html(member) for member in members)
@@ -690,15 +693,15 @@ def _team_assistant_names(assistants: list[dict], part: int, team: str) -> list[
 
 
 def _org_assistant_html(names: list[str]) -> str:
-    """팀 맨 아래 '보조' 칸. 이름을 칸 안에 한 줄씩 두고, 사진이 있으면 이름 아래에 둔다."""
+    """팀 맨 아래 '보조' 칸. 이름을 칸 안에 한 줄씩 두고, 사진이 있으면 그 아래에 이름을 둔다."""
     parts: list[str] = []
     for name in names:
         photo = _photo_html("teacher", name)
         photo_html = f'<span class="org-photos">{photo}</span>' if photo else ""
         parts.append(
             f'<span class="org-sub org-person">'
-            f'<span class="org-person-name">{html.escape(name)}</span>'
-            f"{photo_html}</span>"
+            f"{photo_html}"
+            f'<span class="org-person-name">{html.escape(name)}</span></span>'
         )
     box = f'<div class="org-box org-assist"><span class="org-label">보조</span>{"".join(parts)}</div>'
     return f'<div class="org-class">{box}</div>'
@@ -861,7 +864,7 @@ def _staff_part_sort(part: int | None) -> tuple:
 
 
 def _staff_roster(people: list[dict]) -> list[str]:
-    """부 명단 HTML. 이름 옆에 역할2를 붙이고, 사진이 있으면 이름 아래에 둔다."""
+    """부 명단 HTML. 이름 옆에 역할2를 붙이고, 사진이 있으면 그 아래에 이름을 둔다."""
     ordered = sorted(
         people,
         key=lambda row: (
@@ -873,8 +876,8 @@ def _staff_roster(people: list[dict]) -> list[str]:
     for row in ordered:
         name = _staff_person_name(row)
         lines.append(
-            f'<span class="org-student"><span class="org-person-name">{html.escape(_staff_role_label(row))}</span>'
-            f'{_photo_html("teacher", name)}</span>'
+            f'<span class="org-student">{_photo_html("teacher", name)}'
+            f'<span class="org-person-name">{html.escape(_staff_role_label(row))}</span></span>'
         )
     return lines
 
@@ -924,7 +927,7 @@ def _org_staff_nodes(staff: list[dict]) -> list[str]:
         photos_html = f'<span class="org-photos">{lead_photos}</span>' if lead_photos else ""
         box = (
             f'<div class="org-box org-lead"><span class="org-label">{html.escape(kind)}</span>'
-            f'<span class="org-sub">{html.escape(head)}</span>{photos_html}</div>'
+            f'{photos_html}<span class="org-sub">{html.escape(head)}</span></div>'
         )
         nodes.append(f'<li>{box}<ul>{"".join(parts)}</ul></li>')
     return nodes
@@ -1829,6 +1832,12 @@ _ORG_CHART_CSS = """
 }
 .org-student.org-male { color: #1565c0; }
 .org-student.org-female { color: #e23d84; }
+.org-student .org-photo,
+.org-person .org-photos { margin-top: 0; }
+.org-student .org-photo + .org-person-name,
+.org-person .org-photos + .org-person-name { margin-top: 0.12rem; }
+.org-class > .org-box > .org-photos + .org-sub,
+.org-box.org-lead > .org-photos + .org-sub { margin-top: 0.12rem; }
 .org-photos {
     display: flex;
     flex-wrap: wrap;
