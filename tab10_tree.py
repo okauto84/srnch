@@ -691,12 +691,16 @@ def _team_assistant_names(assistants: list[dict], part: int, team: str) -> list[
 
 def _org_assistant_html(names: list[str]) -> str:
     """팀 맨 아래 '보조' 칸. 이름을 칸 안에 한 줄씩 두고, 사진이 있으면 이름 아래에 둔다."""
-    lines = "".join(
-        f'<span class="org-sub org-person"><span class="org-person-name">{html.escape(name)}</span>'
-        f'{_photo_html("teacher", name)}</span>'
-        for name in names
-    )
-    box = f'<div class="org-box org-assist"><span class="org-label">보조</span>{lines}</div>'
+    parts: list[str] = []
+    for name in names:
+        photo = _photo_html("teacher", name)
+        photo_html = f'<span class="org-photos">{photo}</span>' if photo else ""
+        parts.append(
+            f'<span class="org-sub org-person">'
+            f'<span class="org-person-name">{html.escape(name)}</span>'
+            f"{photo_html}</span>"
+        )
+    box = f'<div class="org-box org-assist"><span class="org-label">보조</span>{"".join(parts)}</div>'
     return f'<div class="org-class">{box}</div>'
 
 
@@ -1662,13 +1666,19 @@ _ORG_CHART_CSS = """
     align-items: stretch;
     flex-shrink: 0;
 }
-.org-class > .org-box:not(.org-assist) {
+.org-class > .org-box {
     box-sizing: border-box;
     justify-content: flex-start;
     min-height: 4.4rem;
 }
-.org-grade-row:has(.org-photo) .org-class > .org-box:not(.org-assist) {
+.org-grade-row:has(.org-photo) .org-class > .org-box {
     min-height: 9.2rem;
+}
+.org-class > .org-box.org-assist .org-person {
+    flex: 1 1 auto;
+    align-self: stretch;
+    justify-content: flex-start;
+    width: 100%;
 }
 .org-class > .org-box .org-photos {
     flex: 1 1 auto;

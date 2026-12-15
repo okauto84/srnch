@@ -21,6 +21,7 @@ Thumbs.db
 # Data / logs
 data/
 downloads/
+photo/
 *.log
 *.csv
 *.xlsx
