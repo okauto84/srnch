@@ -15,7 +15,7 @@ from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, OneCellAnchor
 from openpyxl.drawing.xdr import XDRPositiveSize2D
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
-from openpyxl.utils.units import pixels_to_EMU
+from openpyxl.utils.units import pixels_to_EMU, points_to_pixels
 from PIL import Image as PILImage
 from PIL import ImageOps
 from supabase import create_client
@@ -1294,6 +1294,34 @@ def _excel_picture(
     return picture
 
 
+def _excel_col_pixels(width: float) -> int:
+    """열 너비를 엑셀이 그리는 픽셀로 바꾼다. 기본 글꼴의 숫자 폭은 7픽셀이다."""
+    digit = 7
+    return int(((256 * width + int(128 / digit)) / 256) * digit)
+
+
+def _excel_place(sheet, picture: XLImage, row: int, col: int, *, span: int = 1) -> None:
+    """사진을 칸 가운데에 둔다. span은 가로로 합친 열 수다."""
+    width = 0
+    for offset in range(span):
+        column = sheet.column_dimensions[get_column_letter(col + offset)].width
+        width += _excel_col_pixels(float(column if column is not None else 8.43))
+    height_pt = sheet.row_dimensions[row].height
+    height = points_to_pixels(float(height_pt if height_pt else 15))
+    dx = max(0, (width - int(picture.width)) // 2)
+    dy = max(0, (height - int(picture.height)) // 2)
+    picture.anchor = OneCellAnchor(
+        _from=AnchorMarker(
+            col=col - 1,
+            colOff=pixels_to_EMU(dx),
+            row=row - 1,
+            rowOff=pixels_to_EMU(dy),
+        ),
+        ext=XDRPositiveSize2D(pixels_to_EMU(int(picture.width)), pixels_to_EMU(int(picture.height))),
+    )
+    sheet.add_image(picture)
+
+
 def _excel_add(
     sheet,
     row: int,
@@ -1357,6 +1385,10 @@ def _org_board_xlsx(
     width = max(width, leader_span, 1)
     first = 2
     last = first + width - 1
+    sheet.column_dimensions["A"].width = 3.1
+    for col in range(first, last + 1):
+        sheet.column_dimensions[get_column_letter(col)].width = 10
+    sheet.column_dimensions[get_column_letter(last + 1)].width = 3.1
     font_title = Font(name=_EXCEL_FONT, size=18, bold=True)
     font_head = Font(name=_EXCEL_FONT, size=11)
     font_name = Font(name=_EXCEL_FONT, size=10)
@@ -1442,7 +1474,7 @@ def _org_board_xlsx(
         if teacher_photos and photo_name:
             picture = _excel_picture(photo_name, 100, 64, buffers)
             if picture is not None:
-                sheet.add_image(picture, f"{get_column_letter(col)}4")
+                _excel_place(sheet, picture, 4, col, span=2)
 
     header = 8
     places: list[tuple[int, list[tuple[str, str, str, str]]]] = []
@@ -1545,13 +1577,9 @@ def _org_board_xlsx(
                     else None
                 )
                 if picture is not None:
-                    sheet.add_image(picture, f"{get_column_letter(place)}{photo_row}")
+                    _excel_place(sheet, picture, photo_row, place)
             last_row = name_row
 
-    sheet.column_dimensions["A"].width = 3.1
-    for col in range(first, last + 1):
-        sheet.column_dimensions[get_column_letter(col)].width = 10
-    sheet.column_dimensions[get_column_letter(last + 1)].width = 3.1
     sheet.page_setup.orientation = "landscape"
     sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
     sheet.page_setup.fitToWidth = 1
