@@ -160,7 +160,7 @@ def render() -> None:
         person_name = st.text_input("이름", key="photo_person_name")
     with button_col:
         upload_clicked = st.button(
-            "사진 업로드",
+            "확인",
             key="photo_upload_btn",
             use_container_width=True,
         )
@@ -194,12 +194,12 @@ def render() -> None:
         return
     try:
         filename = _saved_filename(person_name, uploaded.name, uploaded.getvalue())
-        repo_path = _upload_photo(kind, filename, uploaded.getvalue())
+        _upload_photo(kind, filename, uploaded.getvalue())
     except Exception as exc:  # noqa: BLE001
         st.error(str(exc))
         return
 
-    st.session_state["photo_upload_notice"] = f"업로드했습니다. {repo_path}"
+    st.session_state["photo_upload_notice"] = "업로드 하였습니다."
     st.session_state["photo_upload_open"] = False
     st.session_state["photo_upload_seq"] = seq + 1
     st.rerun()
