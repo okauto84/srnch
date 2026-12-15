@@ -143,6 +143,13 @@ def _upload_photo(kind: str, filename: str, data: bytes) -> str:
     return repo_path
 
 
+@st.dialog("알림", width="small")
+def _name_required_popup() -> None:
+    st.markdown("이름을 입력하세요. (예) 홍길동C")
+    if st.button("확인", key="photo_name_alert_ok", use_container_width=True):
+        st.rerun()
+
+
 def render() -> None:
     notice = st.session_state.pop("photo_upload_notice", "")
     if notice:
@@ -165,11 +172,11 @@ def render() -> None:
         key=f"photo_file_{seq}",
     )
     st.markdown("4. 업로드를 시작합니다.")
-    upload_clicked = st.button("업로드", key="photo_upload_btn")
+    upload_clicked = st.button("확인", key="photo_upload_btn")
     if not upload_clicked:
         return
     if not str(person_name or "").strip():
-        st.error("이름을 입력하세요. (예) 홍길동C")
+        _name_required_popup()
         return
     if uploaded is None:
         st.error("사진 파일을 선택하세요.")
