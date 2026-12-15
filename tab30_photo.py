@@ -149,7 +149,7 @@ def render() -> None:
         st.success(notice)
 
     kind = st.radio(
-        "1. 업로드할 사진의 주인공이 '교사', '학생'을 구분해 주세요.",
+        "1. 누구의 사진을 업로드할 것인지 선택해주세요.",
         ("교사", "학생"),
         horizontal=True,
         key="photo_target",
