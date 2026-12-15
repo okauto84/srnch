@@ -3,15 +3,25 @@
 from __future__ import annotations
 
 import base64
+from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
 import requests
 import streamlit as st
+from PIL import Image as PILImage
 
 from tab10_tree import _PHOTO_EXTS, _PHOTO_URL
 
 _KIND_FOLDER = {"교사": "teacher", "학생": "student"}
+_FORMAT_EXT = {
+    "JPEG": ".jpg",
+    "PNG": ".png",
+    "BMP": ".bmp",
+    "GIF": ".gif",
+    "WEBP": ".webp",
+}
+_NAME_FORBIDDEN = set('\\/:*?"<>|')
 
 
 def _secret(name: str) -> str:
@@ -39,13 +49,41 @@ def _photo_repo() -> tuple[str, str, str, str]:
     return owner, repo, branch, "/".join(parts[3:])
 
 
-def _photo_filename(name: str) -> str:
-    filename = Path(str(name or "")).name.strip()
-    suffix = Path(filename).suffix.lower()
-    if not filename or filename in {".", ".."} or suffix not in _PHOTO_EXTS:
-        allowed = ", ".join(sorted(ext.lstrip(".") for ext in _PHOTO_EXTS))
-        raise ValueError(f"{allowed} 사진 파일만 업로드할 수 있습니다.")
-    return filename
+def _person_stem(name: str) -> str:
+    """입력 이름을 파일명으로 쓴다. 비어 있으면 업로드할 수 없다."""
+    text = str(name or "").strip()
+    if not text:
+        raise ValueError("이름을 입력하세요.")
+    if Path(text).suffix.lower() in _PHOTO_EXTS:
+        text = Path(text).stem.strip()
+    if (
+        not text
+        or text in {".", ".."}
+        or any(char in _NAME_FORBIDDEN or ord(char) < 32 for char in text)
+    ):
+        raise ValueError("이름에 사용할 수 없는 문자가 있습니다.")
+    return text
+
+
+def _photo_suffix(filename: str, data: bytes) -> str:
+    """확장자와 파일 내용이 모두 사진일 때만 저장 확장자를 돌려준다."""
+    suffix = Path(str(filename or "")).suffix.lower()
+    if suffix not in _PHOTO_EXTS:
+        raise ValueError("사진 파일만 업로드할 수 있습니다.")
+    try:
+        with PILImage.open(BytesIO(data)) as image:
+            image_format = (image.format or "").upper()
+            image.verify()
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError("사진 파일만 업로드할 수 있습니다.") from exc
+    detected = _FORMAT_EXT.get(image_format)
+    if detected is None or detected not in _PHOTO_EXTS:
+        raise ValueError("사진 파일만 업로드할 수 있습니다.")
+    return detected
+
+
+def _saved_filename(person_name: str, source_name: str, data: bytes) -> str:
+    return f"{_person_stem(person_name)}{_photo_suffix(source_name, data)}"
 
 
 def _github_error(response: requests.Response) -> str:
@@ -66,7 +104,9 @@ def _upload_photo(kind: str, filename: str, data: bytes) -> str:
     folder = _KIND_FOLDER.get(kind)
     if folder is None:
         raise ValueError("교사 또는 학생을 선택하세요.")
-    filename = _photo_filename(filename)
+    filename = Path(str(filename or "")).name
+    if Path(filename).suffix.lower() not in _PHOTO_EXTS or not Path(filename).stem:
+        raise ValueError("사진 파일만 업로드할 수 있습니다.")
     if not data:
         raise ValueError("사진 파일이 비어 있습니다.")
 
@@ -115,8 +155,21 @@ def render() -> None:
         horizontal=True,
         key="photo_target",
     )
-    if st.button("사진 업로드", key="photo_upload_btn"):
-        st.session_state["photo_upload_open"] = True
+    name_col, button_col = st.columns([5, 1], vertical_alignment="bottom")
+    with name_col:
+        person_name = st.text_input("이름", key="photo_person_name")
+    with button_col:
+        upload_clicked = st.button(
+            "사진 업로드",
+            key="photo_upload_btn",
+            use_container_width=True,
+        )
+    if upload_clicked:
+        if not str(person_name or "").strip():
+            st.session_state["photo_upload_open"] = False
+            st.error("이름을 입력하세요.")
+        else:
+            st.session_state["photo_upload_open"] = True
 
     if not st.session_state.get("photo_upload_open"):
         return
@@ -129,11 +182,19 @@ def render() -> None:
     )
     if not st.button("확인", key="photo_upload_confirm"):
         return
+    if not str(person_name or "").strip():
+        st.error("이름을 입력하세요.")
+        return
     if uploaded is None:
         st.error("사진 파일을 선택하세요.")
         return
+    mime = str(getattr(uploaded, "type", "") or "").lower()
+    if mime and not mime.startswith("image/"):
+        st.error("사진 파일만 업로드할 수 있습니다.")
+        return
     try:
-        repo_path = _upload_photo(kind, uploaded.name, uploaded.getvalue())
+        filename = _saved_filename(person_name, uploaded.name, uploaded.getvalue())
+        repo_path = _upload_photo(kind, filename, uploaded.getvalue())
     except Exception as exc:  # noqa: BLE001
         st.error(str(exc))
         return
