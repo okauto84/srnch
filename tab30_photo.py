@@ -144,7 +144,6 @@ def _upload_photo(kind: str, filename: str, data: bytes) -> str:
 
 
 def render() -> None:
-    st.subheader("사진")
     notice = st.session_state.pop("photo_upload_notice", "")
     if notice:
         st.success(notice)
@@ -170,7 +169,7 @@ def render() -> None:
     if not upload_clicked:
         return
     if not str(person_name or "").strip():
-        st.error("이름을 입력하세요.")
+        st.error("이름을 입력하세요. (예) 홍길동C")
         return
     if uploaded is None:
         st.error("사진 파일을 선택하세요.")
