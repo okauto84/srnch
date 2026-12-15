@@ -3,12 +3,8 @@
 from __future__ import annotations
 
 import json
-import os
 import re
-import subprocess
-import sys
 from datetime import date, datetime
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse, urlunparse
 
@@ -515,30 +511,6 @@ def _missing_secrets(names: tuple[str, ...]) -> list[str]:
     return missing
 
 
-def _run_batch2027() -> str:
-    """이 파일과 같은 경로의 batch2027.py를 실행하고 출력 내용을 돌려준다."""
-    script = Path(__file__).resolve().parent / "batch2027.py"
-    if not script.is_file():
-        raise FileNotFoundError(f"배치 스크립트가 없습니다: {script}")
-    env = os.environ.copy()
-    env["SUPABASE_PROJECT"] = _secret("SUPABASE_PROJECT")
-    env["SUPABASE_KEY"] = _secret("SUPABASE_KEY")
-    env["PYTHONIOENCODING"] = "utf-8"
-    completed = subprocess.run(
-        [sys.executable, str(script)],
-        cwd=str(script.parent),
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
-    if completed.returncode != 0:
-        detail = (completed.stderr or completed.stdout or "").strip()
-        raise RuntimeError(detail or f"종료 코드 {completed.returncode}")
-    return completed.stdout.strip()
-
-
 def render() -> None:
     st.subheader("관리")
     st.caption("디모데 회원 목록을 수집하여 Supabase `srnch_members`에 적재합니다.")
@@ -557,11 +529,7 @@ def render() -> None:
     with year_col:
         selected_year = st.selectbox("기준 연도", options=list(YEAR_OPTIONS), key="admin_sync_year")
 
-    sync_col, batch_col, _ = st.columns([1.3, 1.5, 3.2])
-    with sync_col:
-        sync_clicked = st.button("회원 동기화 실행", type="primary")
-    with batch_col:
-        batch_clicked = st.button("(임시)batch2027")
+    sync_clicked = st.button("회원 동기화 실행", type="primary")
 
     if missing_dimode:
         st.caption("회원 동기화에는 다음 secrets가 필요합니다: " + ", ".join(missing_dimode))
@@ -579,13 +547,3 @@ def render() -> None:
             st.success(f"srnch_members {selected_year}년 {count}건을 반영했습니다.")
             if preview:
                 st.dataframe(preview, use_container_width=True)
-
-    if batch_clicked:
-        with st.spinner("batch2027.py 실행 중..."):
-            try:
-                report = _run_batch2027()
-            except Exception as exc:  # noqa: BLE001
-                st.error(f"batch2027 실패: {exc}")
-                return
-        st.success("srnch_members에 year=2027 재배치 적재를 마쳤습니다.")
-        st.text(report)

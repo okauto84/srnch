@@ -205,10 +205,10 @@
       border: 1px solid #d9a441;
       border-left-width: 4px;
       border-radius: 8px;
-      background: #fff;
+      background: #f3f4f6;
     }
     .loose-team.is-none {
-      background: #f5f5f5;
+      background: #f3f4f6;
       border-color: #b0b5bd;
       border-style: dashed;
       border-left-style: solid;
@@ -720,14 +720,14 @@
     }
 
     const LOOSE_TEAM_TONES = [
-      { bg: "#f3f4f6", border: "#6b7280", ink: "#374151" },
-      { bg: "#ebecef", border: "#5b6472", ink: "#2f3640" },
-      { bg: "#e4e6ea", border: "#4b5563", ink: "#1f2937" },
-      { bg: "#dcdee3", border: "#3f4654", ink: "#111827" },
-      { bg: "#f7f7f8", border: "#9ca3af", ink: "#4b5563" },
-      { bg: "#efeff1", border: "#7a8494", ink: "#374151" },
-      { bg: "#e8e9ed", border: "#555e6d", ink: "#1f2937" },
-      { bg: "#d9dbe1", border: "#3b4250", ink: "#111827" },
+      { border: "#6b7280", ink: "#374151" },
+      { border: "#5b6472", ink: "#2f3640" },
+      { border: "#4b5563", ink: "#1f2937" },
+      { border: "#3f4654", ink: "#111827" },
+      { border: "#9ca3af", ink: "#4b5563" },
+      { border: "#7a8494", ink: "#374151" },
+      { border: "#555e6d", ink: "#1f2937" },
+      { border: "#3b4250", ink: "#111827" },
     ];
 
     function renderLooseTeachers(el, names) {
@@ -752,7 +752,6 @@
         if (team) {
           const tone = LOOSE_TEAM_TONES[toneIndex % LOOSE_TEAM_TONES.length];
           toneIndex += 1;
-          group.style.background = tone.bg;
           group.style.borderColor = tone.border;
           group.style.color = tone.ink;
         }
