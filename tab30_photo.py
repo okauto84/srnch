@@ -155,32 +155,15 @@ def render() -> None:
         horizontal=True,
         key="photo_target",
     )
-    name_col, button_col = st.columns([5, 1], vertical_alignment="bottom")
-    with name_col:
-        person_name = st.text_input("이름", key="photo_person_name")
-    with button_col:
-        upload_clicked = st.button(
-            "확인",
-            key="photo_upload_btn",
-            use_container_width=True,
-        )
-    if upload_clicked:
-        if not str(person_name or "").strip():
-            st.session_state["photo_upload_open"] = False
-            st.error("이름을 입력하세요.")
-        else:
-            st.session_state["photo_upload_open"] = True
-
-    if not st.session_state.get("photo_upload_open"):
-        return
-
+    person_name = st.text_input("이름", key="photo_person_name")
     seq = int(st.session_state.get("photo_upload_seq", 0))
     uploaded = st.file_uploader(
         "사진 파일",
         type=sorted(ext.lstrip(".") for ext in _PHOTO_EXTS),
         key=f"photo_file_{seq}",
     )
-    if not st.button("확인", key="photo_upload_confirm"):
+    upload_clicked = st.button("업로드", key="photo_upload_btn")
+    if not upload_clicked:
         return
     if not str(person_name or "").strip():
         st.error("이름을 입력하세요.")
@@ -200,6 +183,5 @@ def render() -> None:
         return
 
     st.session_state["photo_upload_notice"] = "업로드 하였습니다."
-    st.session_state["photo_upload_open"] = False
     st.session_state["photo_upload_seq"] = seq + 1
     st.rerun()
