@@ -1050,11 +1050,12 @@ def _excel_person(row: dict, number: int | None = None) -> tuple[str, str, str, 
 
 
 def _excel_student(row: dict, number: int) -> tuple[str, str, str, str]:
-    """반 학생. 순번과 이름을 붙이고 사진은 photo/student/{이름}{이름구분}에서 찾는다."""
+    """반 학생. 순번·이름·연락처(mobile)를 붙이고 사진은 photo/student/{이름}{이름구분}에서 찾는다."""
     name = str(row.get("name") or "").strip()
     mark = str(row.get("name_distinct") or "").strip()
     shown = f"{name}{mark}" or "(이름 없음)"
-    return f"{number} {shown}", "", f"{name}{mark}", "student"
+    phone = str(row.get("mobile") or row.get("phone") or "").strip()
+    return f"{number} {shown}", phone, f"{name}{mark}", "student"
 
 
 def _excel_staff_parts(rows: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -1328,7 +1329,7 @@ def _org_board_xlsx(
 ) -> bytes:
     """조직도 데이터 양식. 위는 이름과 전화번호, 사진은 켠 종류만 넣는다.
 
-    students면 각 반 선생님 아래에 순번과 학생 이름을 붙인다.
+    students면 각 반 선생님 아래에 순번, 학생 이름, 연락처(mobile)를 붙인다.
     """
     book = Workbook()
     sheet = book.active
