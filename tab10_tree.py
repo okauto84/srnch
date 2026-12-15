@@ -13,7 +13,7 @@ from openpyxl import Workbook
 from openpyxl.drawing.image import Image as XLImage
 from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, OneCellAnchor
 from openpyxl.drawing.xdr import XDRPositiveSize2D
-from openpyxl.styles import Alignment, Border, Font, Side
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.units import pixels_to_EMU
 from PIL import Image as PILImage
@@ -999,6 +999,7 @@ _EXCEL_LEADERS = (
     ("교장", "오정호 담임목사님", "", "오정호"),
 )
 _EXCEL_FONT = "맑은 고딕"
+_EXCEL_TEACHER_FILL = PatternFill(fill_type="solid", fgColor="FDE9D9")
 _EXCEL_MEDIUM = Side(style="medium")
 _EXCEL_THIN = Side(style="thin")
 _EXCEL_NONE = Side(style=None)
@@ -1044,12 +1045,17 @@ def _excel_named(rows: list[dict], *, part: bool = False) -> list[dict]:
     return list(found.values())
 
 
-def _excel_person(row: dict, number: int | None = None) -> tuple[str, str, str, str]:
-    """(표시 이름, 전화, 사진 이름, 사진 종류)."""
+def _excel_person(
+    row: dict,
+    number: int | None = None,
+    *,
+    kind: str = "teacher",
+) -> tuple[str, str, str, str]:
+    """(표시 이름, 전화, 사진 이름, 구분). 부서 담임은 homeroom이다."""
     name = str(row.get("teacher_name") or "").strip() or "(이름 없음)"
     phone = str(row.get("phone") or "").strip()
     label = f"{number} {name}" if number else name
-    return label, phone, name, "teacher"
+    return label, phone, name, kind
 
 
 def _excel_student(row: dict, number: int) -> tuple[str, str, str, str]:
@@ -1105,9 +1111,9 @@ def _excel_column_people(
         seen.add(name)
         if numbered:
             number += 1
-            people.append(_excel_person(row, number))
+            people.append(_excel_person(row, number, kind="homeroom"))
         else:
-            people.append(_excel_person(row))
+            people.append(_excel_person(row, kind="homeroom"))
 
     for item in class_lists:
         if isinstance(item, _ClassRows):
@@ -1333,6 +1339,7 @@ def _org_board_xlsx(
     """조직도 데이터 양식. 위는 이름과 전화번호, 사진은 켠 종류만 넣는다.
 
     students면 각 반 선생님 아래에 순번, 학생 이름, 연락처(mobile)를 붙인다.
+    부서 선생님 칸은 이름과 연락처에 살구색 바탕을 칠해 학생과 구분한다.
     """
     book = Workbook()
     sheet = book.active
@@ -1366,6 +1373,8 @@ def _org_board_xlsx(
         right: str,
         top: str,
         bottom: str,
+        *,
+        fill: PatternFill | None = None,
     ) -> None:
         cell = sheet.cell(row=row, column=col, value=value or None)
         cell.font = font
@@ -1376,6 +1385,8 @@ def _org_board_xlsx(
             top=_excel_side(top),
             bottom=_excel_side(bottom),
         )
+        if fill is not None:
+            cell.fill = fill
 
     def merge(row: int, col: int, end_col: int) -> None:
         if end_col > col:
@@ -1491,9 +1502,10 @@ def _org_board_xlsx(
                     paint(phone_row, place, "", font_phone, "m", "m", "", bottom)
                 continue
             top, bottom = card_edges(index, len(people))
-            label, phone, _photo, _kind = people[index]
-            paint(name_row, place, label, font_name, "m", "m", top, "")
-            paint(phone_row, place, _excel_phone(phone), font_phone, "m", "m", "", bottom)
+            label, phone, _photo, kind = people[index]
+            fill = _EXCEL_TEACHER_FILL if kind == "homeroom" else None
+            paint(name_row, place, label, font_name, "m", "m", top, "", fill=fill)
+            paint(phone_row, place, _excel_phone(phone), font_phone, "m", "m", "", bottom, fill=fill)
 
     if depth:
         draw_contact(0)
@@ -1523,8 +1535,9 @@ def _org_board_xlsx(
                     continue
                 top, bottom = card_edges(index, len(people))
                 label, _phone, photo_name, photo_kind = people[index]
-                paint(photo_row, place, "", font_name, "m", "m", top, "")
-                paint(name_row, place, label, font_name, "m", "m", "", bottom)
+                fill = _EXCEL_TEACHER_FILL if photo_kind == "homeroom" else None
+                paint(photo_row, place, "", font_name, "m", "m", top, "", fill=fill)
+                paint(name_row, place, label, font_name, "m", "m", "", bottom, fill=fill)
                 show_photo = student_photos if photo_kind == "student" else teacher_photos
                 picture = (
                     _excel_picture(photo_name, 46, 60, buffers, kind=photo_kind)
