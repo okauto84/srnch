@@ -191,6 +191,44 @@
       font-weight: 600;
       line-height: 1.45;
     }
+    .loose-teams {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .loose-team {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 2px 8px;
+      padding: 4px 8px 4px 7px;
+      border: 1px solid #d9a441;
+      border-left-width: 4px;
+      border-radius: 8px;
+      background: #fff;
+    }
+    .loose-team.is-none {
+      background: #f7f4ee;
+      border-color: #c9b89a;
+      border-style: dashed;
+      border-left-style: solid;
+      color: #6b5b45;
+    }
+    .loose-team-label {
+      flex: 0 0 auto;
+      font-size: 11.5px;
+      font-weight: 800;
+      line-height: 1.35;
+      white-space: nowrap;
+    }
+    .loose-team-names {
+      flex: 1 1 12em;
+      min-width: 8em;
+      font-weight: 600;
+      line-height: 1.45;
+      color: #243044;
+    }
+    .loose-team.is-none .loose-team-names { color: #4a4034; }
     .legend {
       margin: 0;
       font-size: 11.5px;
@@ -660,12 +698,13 @@
       });
     }
 
-    function appendTeacherNames(el, names) {
+    function appendTeacherNames(el, names, options) {
+      const hideTeam = !!(options && options.hideTeam);
       names.forEach(function (entry, index) {
         if (index > 0) el.appendChild(document.createTextNode(", "));
         el.appendChild(document.createTextNode(entry.name));
         const team = String(entry.team || "").trim();
-        if (team) {
+        if (team && !hideTeam) {
           const mark = document.createElement("span");
           mark.className = "teacher-team";
           mark.textContent = "(" + team + ")";
@@ -678,6 +717,56 @@
           el.appendChild(mark);
         }
       });
+    }
+
+    const LOOSE_TEAM_TONES = [
+      { bg: "#e7f1fb", border: "#3b78c2", ink: "#1f4e89" },
+      { bg: "#e5f6ec", border: "#2f9e62", ink: "#1d6b45" },
+      { bg: "#f3e9fb", border: "#8b5cc7", ink: "#5b2d91" },
+      { bg: "#fdece4", border: "#d86a32", ink: "#8a3e1d" },
+      { bg: "#e5f6f6", border: "#1a9b96", ink: "#0f6662" },
+      { bg: "#fbe8f0", border: "#d14b86", ink: "#8a2458" },
+      { bg: "#eef0f8", border: "#4d62b0", ink: "#2c3a6e" },
+      { bg: "#f3f6e4", border: "#7d9228", ink: "#4d5a16" },
+    ];
+
+    function renderLooseTeachers(el, names) {
+      el.replaceChildren();
+      const groups = new Map();
+      names.forEach(function (entry) {
+        const team = String(entry.team || "").trim();
+        if (!groups.has(team)) groups.set(team, []);
+        groups.get(team).push(entry);
+      });
+      const teams = Array.from(groups.keys()).sort(function (a, b) {
+        if (!a) return 1;
+        if (!b) return -1;
+        return a.localeCompare(b, "ko", { numeric: true });
+      });
+      const wrap = document.createElement("div");
+      wrap.className = "loose-teams";
+      let toneIndex = 0;
+      teams.forEach(function (team) {
+        const group = document.createElement("div");
+        group.className = "loose-team" + (team ? "" : " is-none");
+        if (team) {
+          const tone = LOOSE_TEAM_TONES[toneIndex % LOOSE_TEAM_TONES.length];
+          toneIndex += 1;
+          group.style.background = tone.bg;
+          group.style.borderColor = tone.border;
+          group.style.color = tone.ink;
+        }
+        const label = document.createElement("span");
+        label.className = "loose-team-label";
+        label.textContent = team || "팀 없음";
+        const list = document.createElement("span");
+        list.className = "loose-team-names";
+        appendTeacherNames(list, groups.get(team), { hideTeam: true });
+        group.appendChild(label);
+        group.appendChild(list);
+        wrap.appendChild(group);
+      });
+      el.appendChild(wrap);
     }
 
     function place(el, column, row, rowSpan) {
@@ -814,8 +903,7 @@
           };
         })
         .filter(function (entry) { return entry.name; });
-      looseTeachersEl.replaceChildren();
-      appendTeacherNames(looseTeachersEl, looseTeachers);
+      renderLooseTeachers(looseTeachersEl, looseTeachers);
       looseTeachersTitle.textContent = "반 미지정 담임 · " + looseTeachers.length + "명";
       looseTeachersBox.hidden = !looseTeachers.length;
       renderChips();

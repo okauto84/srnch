@@ -150,18 +150,22 @@ def render() -> None:
         st.success(notice)
 
     kind = st.radio(
-        "구분",
+        "1. 업로드할 사진의 주인공이 '교사', '학생'을 구분해 주세요.",
         ("교사", "학생"),
         horizontal=True,
         key="photo_target",
     )
-    person_name = st.text_input("이름", key="photo_person_name")
+    person_name = st.text_input(
+        "2. 알파벳을 포함한 이름을 적어주세요.(홍길동C)",
+        key="photo_person_name",
+    )
     seq = int(st.session_state.get("photo_upload_seq", 0))
     uploaded = st.file_uploader(
-        "사진 파일",
+        "3. 사진을 업로드해주세요. 자동으로 파일명이 이름으로 바뀝니다.",
         type=sorted(ext.lstrip(".") for ext in _PHOTO_EXTS),
         key=f"photo_file_{seq}",
     )
+    st.markdown("4. 업로드를 시작합니다.")
     upload_clicked = st.button("업로드", key="photo_upload_btn")
     if not upload_clicked:
         return
