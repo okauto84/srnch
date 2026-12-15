@@ -891,15 +891,16 @@ def render() -> None:
             margin: 0.15rem 0 0.45rem;
             padding-top: 0.22rem;
             gap: 0.45rem;
+            flex-wrap: nowrap !important;
         }
         [data-testid="stHorizontalBlock"]:has(.data-filter-label) [data-testid="stMarkdownContainer"] {
             margin-bottom: 0;
         }
         [data-testid="stColumn"]:has(.data-part-filter) {
-            flex: 0 0 4.2rem !important;
-            width: 4.2rem !important;
-            min-width: 4.2rem !important;
-            max-width: 4.2rem !important;
+            flex: 0 0 5.5rem !important;
+            width: 5.5rem !important;
+            min-width: 5.5rem !important;
+            max-width: 5.5rem !important;
         }
         [data-testid="stColumn"]:has(.data-type-filter) {
             flex: 0 0 6.4rem !important;
@@ -928,6 +929,32 @@ def render() -> None:
             font-size: 0.78rem !important;
             line-height: 1.2 !important;
         }
+        @media (max-width: 768px) {
+            [data-testid="stHorizontalBlock"]:has(.data-filter-label) {
+                flex-wrap: nowrap !important;
+                gap: 0.28rem;
+            }
+            [data-testid="stHorizontalBlock"]:has(.data-filter-label) > [data-testid="stColumn"] {
+                flex-grow: 0 !important;
+                flex-shrink: 1 !important;
+                min-width: 0 !important;
+            }
+            [data-testid="stColumn"]:has(.data-part-filter) {
+                flex: 0 0 5.5rem !important;
+                width: 5.5rem !important;
+                min-width: 5.5rem !important;
+                max-width: 5.5rem !important;
+            }
+            [data-testid="stColumn"]:has(.data-type-filter) {
+                flex: 0 0 6.4rem !important;
+                width: 6.4rem !important;
+                min-width: 6.4rem !important;
+                max-width: 6.4rem !important;
+            }
+            [data-testid="stHorizontalBlock"]:has(.data-filter-label) > [data-testid="stColumn"]:last-child {
+                display: none !important;
+            }
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -943,7 +970,7 @@ def render() -> None:
         st.session_state["teacher_grid_part"] = GRID_PART_ALL
 
     title_col, part_label_col, part_col, type_label_col, type_col, _ = st.columns(
-        [0.7, 0.28, 0.5, 0.45, 0.7, 4.2],
+        [0.7, 0.28, 0.65, 0.45, 0.7, 4.05],
         vertical_alignment="center",
     )
     with title_col:
