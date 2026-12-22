@@ -90,14 +90,19 @@ def _as_int(value: object) -> int | None:
 def _member_html(row: dict, *, photos: bool = False) -> str:
     """부서 학생 한 줄. 남학생은 파란색, 여학생은 핑크색이다.
 
-    photos면 이름 바로 옆에 학생 사진을 둔다.
+    이름 옆에는 등급(level)을 작은 괄호 글자로 두고, photos면 그 옆에 학생 사진을 둔다.
     """
     name = str(row.get("name") or "").strip()
     mark = str(row.get("name_distinct") or "").strip()
     gender = str(row.get("gender") or "").strip()
     phone = str(row.get("mobile") or row.get("phone") or "").strip()
+    level_raw = row.get("level")
+    level = "" if level_raw is None else str(level_raw).strip()
     label = f"{name}{mark}" or "(이름 없음)"
-    text = html.escape(label)
+    name_html = html.escape(label)
+    if level:
+        name_html += f'<span class="tree-level">({html.escape(level)})</span>'
+    text = f'<span class="tree-member-name">{name_html}</span>'
     text += _photo_html("student", f"{name}{mark}", enabled=photos, css="tree-photo")
     if gender:
         text += f" ({html.escape(gender)})"
@@ -2147,6 +2152,11 @@ def render(*, force_refresh: bool = False) -> None:
             flex: 0 0 auto;
             object-fit: cover;
             background: #fff;
+        }
+        p.tree-member .tree-level {
+            font-size: 0.72em;
+            font-weight: 500;
+            margin-left: 1px;
         }
         [data-testid="stExpander"] summary img {
             width: 2.5rem !important;
