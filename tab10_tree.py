@@ -626,14 +626,29 @@ def _photo_src(kind: str, name: object) -> str:
     return src
 
 
+def _pastor_photo_file() -> Path | None:
+    """교사 사진 폴더에서 파일명(확장자 제외)이 김희정인 파일을 고른다."""
+    folder = _PHOTO_ROOT / "teacher"
+    if folder.is_dir():
+        matched = [
+            path
+            for path in folder.iterdir()
+            if path.is_file()
+            and path.stem == _ORG_PASTOR_NAME
+            and path.suffix.lower() in _PHOTO_EXTS
+        ]
+        if matched:
+            return sorted(matched, key=lambda path: path.suffix.lower())[0]
+    return _chosen_photo("teacher", _ORG_PASTOR_NAME)
+
+
 def _pastor_photo_html() -> str:
-    """전도사님 사진. 교사사진 체크가 켜져 있을 때 교사 폴더의 김희정 사진을 붙인다."""
-    photo = _photo_html("teacher", _ORG_PASTOR_NAME)
-    if photo:
-        return photo
+    """전도사 사진. 교사사진 체크가 켜져 있을 때 교사 폴더의 김희정 사진을 붙인다."""
     if not _org_photo_enabled("teacher"):
         return ""
-    src = f"{_PHOTO_URL}/teacher/{quote(_ORG_PASTOR_NAME + '.png')}"
+    chosen = _pastor_photo_file()
+    file_name = chosen.name if chosen is not None and chosen.suffix else f"{_ORG_PASTOR_NAME}.png"
+    src = f"{_PHOTO_URL}/teacher/{quote(file_name)}"
     return f'<img class="org-photo" alt="" src="{src}">'
 
 
@@ -1965,7 +1980,7 @@ def _render_org_chart(
     assistants: list[dict],
     homerooms: list[dict],
 ) -> None:
-    """전도사님 아래 부서(부·학년·반)와 운영단(유형1·유형2)을 도형과 선으로 그린다."""
+    """전도사 아래 부서(부·학년·반)와 운영단(유형1·유형2)을 도형과 선으로 그린다."""
     st.markdown(_ORG_CHART_CSS, unsafe_allow_html=True)
     if "tree_org_teacher_photos" not in st.session_state:
         st.session_state["tree_org_teacher_photos"] = True
@@ -2036,7 +2051,7 @@ def _render_org_chart(
     dept = _org_node("부서", f"{len(rows)}명", children=dept_nodes or None)
     staff_node = _org_node("운영단", f"{len(staff)}명", children=_org_staff_nodes(staff) or None)
     root = _org_node(
-        "전도사님",
+        "전도사",
         _ORG_PASTOR_NAME,
         css="org-root",
         children=[dept, staff_node],
