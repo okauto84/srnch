@@ -480,6 +480,17 @@ def _render_staff(
                         st.markdown(_staff_html(person, photos=photos), unsafe_allow_html=True)
 
 
+def _org_export_attr(export: str) -> str:
+    """명단 엑셀을 받을 칸이면 클릭 범위와 안내 문구를 붙인다."""
+    if not export:
+        return ""
+    return (
+        f' data-org-export="{html.escape(export, quote=True)}"'
+        ' title="클릭하면 교사·학생 명단 엑셀을 받습니다"'
+        ' role="button"'
+    )
+
+
 def _org_node(
     label: str,
     sub: str = "",
@@ -487,10 +498,12 @@ def _org_node(
     css: str = "",
     children: list[str] | None = None,
     photo_name: str = "",
+    export: str = "",
 ) -> str:
     """조직도 한 칸. 자식이 있으면 아래에 선으로 잇는다.
 
     photo_name이 있으면 교사 폴더에서 사진을 찾아 제목 아래에 둔다.
+    export가 있으면 그 범위의 교사·학생 명단을 받을 수 있게 표시한다.
     """
     text = f'<span class="org-label">{html.escape(label)}</span>'
     if photo_name:
@@ -503,7 +516,8 @@ def _org_node(
             text += f'<span class="org-photos">{photo}</span>'
     if sub:
         text += f'<span class="org-sub">{html.escape(sub)}</span>'
-    box = f'<div class="org-box {css}">{text}</div>'
+    extra = " org-export" if export else ""
+    box = f'<div class="org-box {css}{extra}"{_org_export_attr(export)}>{text}</div>'
     if children:
         box += f'<ul>{"".join(children)}</ul>'
     return f"<li>{box}</li>"
@@ -687,10 +701,18 @@ def _org_student_html(row: dict) -> str:
     )
 
 
-def _org_class_html(klass: int, members: list[dict], *, name_lines: int) -> str:
+def _org_class_html(
+    klass: int,
+    members: list[dict],
+    *,
+    name_lines: int,
+    part: int | None = None,
+    grade: int | None = None,
+) -> str:
     """반 칸. 반 이름 아래 담임 사진을 두고 그 아래에 담임(인원)을 쓴다.
 
     name_lines가 있으면 그 줄 수 높이의 사각형에 학생을 두고, 사진은 이름 위에 둔다.
+    part와 grade가 있으면 그 반 명단을 받을 수 있게 표시한다.
     """
     teachers = ", ".join(_class_teacher_labels(members))
     count = f"{teachers}({len(members)}명)" if teachers else f"{len(members)}명"
@@ -702,8 +724,11 @@ def _org_class_html(klass: int, members: list[dict], *, name_lines: int) -> str:
         _photo_html("teacher", name) for name in _class_teacher_names(members)
     )
     photos_html = f'<span class="org-photos">{teacher_photos}</span>' if teacher_photos else ""
+    export = f"class:{part}:{grade}:{klass}" if part is not None and grade is not None else ""
+    extra = f"{lead} org-export" if export else lead
     box = (
-        f'<div class="org-box{lead}">{team_html}<span class="org-label">{_class_name(klass)}</span>'
+        f'<div class="org-box{extra}"{_org_export_attr(export)}>{team_html}'
+        f'<span class="org-label">{_class_name(klass)}</span>'
         f'{photos_html}<span class="org-sub">{count}</span></div>'
     )
     if name_lines:
@@ -777,18 +802,26 @@ def _org_grade_node(
         if head is None:
             head, subs = subs[0], subs[1:]
         stack = "".join(
-            f'<div class="org-stack-item">{_org_class_html(klass, classes[klass], name_lines=name_lines)}</div>'
+            f'<div class="org-stack-item">{_org_class_html(klass, classes[klass], name_lines=name_lines, part=part, grade=grade)}</div>'
             for klass in subs
         )
         team = _class_team(classes[head]) if _class_has_lead(classes[head]) else ""
         helpers = _team_assistant_names(assistants, part, team) if team else []
         if helpers:
             stack += f'<div class="org-stack-item">{_org_assistant_html(helpers)}</div>'
-        head_html = _org_class_html(head, classes[head], name_lines=name_lines)
+        head_html = _org_class_html(
+            head,
+            classes[head],
+            name_lines=name_lines,
+            part=part,
+            grade=grade,
+        )
         stack_html = f'<div class="org-stack">{stack}</div>' if stack else ""
         items.append(f"<li>{head_html}{stack_html}</li>")
+    export = f"grade:{part}:{grade}"
     box = (
-        f'<div class="org-box"><span class="org-label">{grade}학년</span>'
+        f'<div class="org-box org-export"{_org_export_attr(export)}>'
+        f'<span class="org-label">{grade}학년</span>'
         f'<span class="org-sub">{count}명</span></div>'
     )
     return f'<li>{box}<ul class="org-grade-row">{"".join(items)}</ul></li>'
@@ -878,7 +911,14 @@ def _org_dept_nodes(
             )
             for grade in sorted(grades)
         ]
-        nodes.append(_org_node(f"유년{part}부", f"{part_count}명", children=grade_nodes))
+        nodes.append(
+            _org_node(
+                f"유년{part}부",
+                f"{part_count}명",
+                children=grade_nodes,
+                export=f"part:{part}",
+            )
+        )
     if loose:
         nodes.append(f"<li>{_org_class_html(UNASSIGNED_CLASS, loose, name_lines=name_lines)}</li>")
     return nodes
@@ -1085,6 +1125,13 @@ _ORG_CHART_CSS = """
     background: #e6e6e6;
     color: #333;
 }
+.org-box.org-export { cursor: pointer; }
+.org-box.org-export:hover {
+    outline: 2px solid #ffffff;
+    outline-offset: 1px;
+    filter: brightness(1.08);
+}
+.org-box.org-lead.org-export:hover { outline-color: #0f3d36; }
 .org-box .org-label { font-weight: 700; }
 .org-box .org-team { font-weight: 800; }
 .org-box .org-sub { font-size: 0.72rem; opacity: 0.9; }
@@ -1354,7 +1401,7 @@ def _render_org_chart(
         show_names=show_names,
         assistants=assistants,
     )
-    dept = _org_node("부서", f"{len(rows)}명", children=dept_nodes or None)
+    dept = _org_node("부서", f"{len(rows)}명", children=dept_nodes or None, export="dept")
     staff_node = _org_node("운영단", f"{len(staff)}명", children=_org_staff_nodes(staff) or None)
     root = _org_node(
         "전도사",
@@ -1364,6 +1411,12 @@ def _render_org_chart(
         photo_name=_ORG_PASTOR_NAME,
     )
     st.html(f'<div class="org-chart"><ul>{root}</ul></div>')
+    organization_download.render_roster_clicks(
+        rows,
+        year=year,
+        assistants=assistants,
+        homerooms=homerooms,
+    )
 
 
 def render(*, force_refresh: bool = False) -> None:

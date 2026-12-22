@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import re
 from io import BytesIO
 
@@ -30,6 +31,7 @@ from tab10_tree import (
     _staff_is_lead,
     _staff_sort_key,
     _staff_type2_key,
+    _teachers_of,
 )
 from tab11_student import DEFAULT_YEAR
 
@@ -744,4 +746,369 @@ def render_download(
         file_name=f"조직도(학생포함)_{year}.xlsx" if students else f"조직도_{year}.xlsx",
         mime=_XLSX_MIME,
         key="tree_org_download_students" if students else "tree_org_download",
+    )
+
+
+_ROSTER_HEADERS = ("순번", "부", "학년", "반", "구분", "이름", "성별", "연락처", "역할", "팀")
+_ROSTER_CLICK = st.components.v2.component(
+    "org_roster_click",
+    html="<div hidden></div>\n",
+    js="""
+export default function (component) {
+  const { data } = component
+  const files = (data && data.files) || {}
+  const onClick = (event) => {
+    const target = event.target
+    if (!(target instanceof Element)) return
+    const box = target.closest("[data-org-export]")
+    if (!box || !box.closest(".org-chart")) return
+    const scope = box.getAttribute("data-org-export")
+    const file = files[scope]
+    if (!file || !file.b64) return
+    event.preventDefault()
+    event.stopPropagation()
+    const binary = atob(file.b64)
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+    const blob = new Blob([bytes], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = file.name || "명단.xlsx"
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
+  document.addEventListener("click", onClick)
+  return () => document.removeEventListener("click", onClick)
+}
+""",
+)
+
+
+def _roster_part_label(part: int | None) -> str:
+    return "" if part is None else f"유년{part}부"
+
+
+def _roster_grade_label(grade: int | None) -> str:
+    return "" if grade is None else f"{grade}학년"
+
+
+def _roster_teacher_role(row: dict) -> str:
+    role = str(row.get("member_type2") or "").strip()
+    return role or "담임"
+
+
+def _roster_teacher_sort(row: dict) -> tuple:
+    role = str(row.get("member_type2") or "").strip()
+    if role == "팀장":
+        order = 0
+    elif role == "보조":
+        order = 2
+    else:
+        order = 1
+    return (order, str(row.get("teacher_name") or "").strip())
+
+
+def _roster_student_name(row: dict) -> str:
+    name = str(row.get("name") or "").strip()
+    mark = str(row.get("name_distinct") or "").strip()
+    return f"{name}{mark}" or "(이름 없음)"
+
+
+def _roster_scope_title(
+    scope: str,
+    *,
+    part: int | None = None,
+    grade: int | None = None,
+    klass: int | None = None,
+) -> str:
+    if scope == "dept":
+        return "부서"
+    if scope == "part":
+        return _roster_part_label(part)
+    if scope == "grade":
+        return f"{_roster_part_label(part)} {_roster_grade_label(grade)}"
+    return f"{_roster_part_label(part)} {_roster_grade_label(grade)} {_class_name(klass or 0)}"
+
+
+def _roster_file_name(year: int, title: str) -> str:
+    safe = re.sub(r'[\\/:*?"<>|]+', "_", title).strip() or "명단"
+    return f"{safe}_교사학생명단_{int(year)}.xlsx"
+
+
+def _roster_assistants(
+    assistants: list[dict],
+    *,
+    part: int,
+    grade: int | None,
+    teams: set[str],
+) -> list[dict]:
+    found: dict[str, dict] = {}
+    for row in assistants:
+        name = str(row.get("teacher_name") or "").strip()
+        team = str(row.get("member_type3") or "").strip()
+        if not name or team not in teams:
+            continue
+        if _as_int(row.get("part")) not in (None, part):
+            continue
+        if grade is not None and _as_int(row.get("grade")) not in (None, grade):
+            continue
+        found.setdefault(name, row)
+    return [found[name] for name in sorted(found)]
+
+
+def _roster_class_team(members: list[dict]) -> str:
+    """반 학생에게 넣을 팀명. 팀장 팀이 있으면 그걸 쓰고, 없으면 담임 팀명을 쓴다."""
+    team = _class_team(members)
+    if team:
+        return team
+    teams = sorted(
+        {
+            str(teacher.get("member_type3") or "").strip()
+            for teacher in _teachers_of(members)
+        }
+        - {""}
+    )
+    return ", ".join(teams)
+
+
+def _roster_class_records(
+    part: int | None,
+    grade: int | None,
+    klass: int | None,
+    members: list[dict],
+) -> list[dict]:
+    records: list[dict] = []
+    teachers = []
+    if isinstance(members, _ClassRows):
+        teachers = list(members.teachers)
+    elif members:
+        teachers = list(_teachers_of(members))
+    seen: set[str] = set()
+    class_team = _roster_class_team(members)
+    for teacher in sorted(teachers, key=_roster_teacher_sort):
+        name = str(teacher.get("teacher_name") or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        records.append(
+            {
+                "part": _roster_part_label(part),
+                "grade": _roster_grade_label(grade),
+                "klass": _class_name(klass) if klass is not None else "",
+                "kind": "교사",
+                "name": name,
+                "gender": "",
+                "phone": _excel_phone(str(teacher.get("phone") or ""), full=True),
+                "role": _roster_teacher_role(teacher),
+                "team": str(teacher.get("member_type3") or "").strip() or class_team,
+            }
+        )
+    students = sorted(members, key=_roster_student_name)
+    for member in students:
+        records.append(
+            {
+                "part": _roster_part_label(part if part is not None else _as_int(member.get("part"))),
+                "grade": _roster_grade_label(grade if grade is not None else _as_int(member.get("grade"))),
+                "klass": (
+                    _class_name(klass)
+                    if klass is not None
+                    else _class_name(_as_int(member.get("class")) or UNASSIGNED_CLASS)
+                ),
+                "kind": "학생",
+                "name": _roster_student_name(member),
+                "gender": str(member.get("gender") or "").strip(),
+                "phone": _excel_phone(
+                    str(member.get("mobile") or member.get("phone") or ""),
+                    full=True,
+                ),
+                "role": "",
+                "team": class_team,
+            }
+        )
+    return records
+
+
+def _roster_records(
+    rows: list[dict],
+    homerooms: list[dict],
+    assistants: list[dict],
+    scope: str,
+) -> tuple[str, list[dict]]:
+    tree, loose = _group_rows(rows, homerooms)
+    bits = str(scope or "").split(":")
+    kind = bits[0] if bits else "dept"
+    part = _as_int(bits[1]) if len(bits) > 1 else None
+    grade = _as_int(bits[2]) if len(bits) > 2 else None
+    klass = _as_int(bits[3]) if len(bits) > 3 else None
+    records: list[dict] = []
+
+    def add_class(part_no: int, grade_no: int, class_no: int) -> None:
+        members = tree.get(part_no, {}).get(grade_no, {}).get(class_no)
+        if members is None:
+            return
+        records.extend(_roster_class_records(part_no, grade_no, class_no, members))
+
+    def add_team_assistants(part_no: int, grade_no: int, team: str) -> None:
+        """팀 보조는 그 팀의 반 목록 바로 다음에 둔다."""
+        if not team:
+            return
+        for teacher in _roster_assistants(assistants, part=part_no, grade=grade_no, teams={team}):
+            records.append(
+                {
+                    "part": _roster_part_label(part_no),
+                    "grade": _roster_grade_label(grade_no),
+                    "klass": "",
+                    "kind": "교사",
+                    "name": str(teacher.get("teacher_name") or "").strip(),
+                    "gender": "",
+                    "phone": _excel_phone(str(teacher.get("phone") or ""), full=True),
+                    "role": "보조",
+                    "team": team,
+                }
+            )
+
+    def add_grade(part_no: int, grade_no: int) -> None:
+        classes = tree.get(part_no, {}).get(grade_no, {})
+        for head, subs in _lead_groups(classes):
+            if head is None:
+                for class_no in subs:
+                    add_class(part_no, grade_no, class_no)
+                continue
+            add_class(part_no, grade_no, head)
+            for class_no in subs:
+                add_class(part_no, grade_no, class_no)
+            team = _class_team(classes[head]) if _class_has_lead(classes[head]) else ""
+            add_team_assistants(part_no, grade_no, team)
+
+    if kind == "class" and part is not None and grade is not None and klass is not None:
+        add_class(part, grade, klass)
+        title = _roster_scope_title("class", part=part, grade=grade, klass=klass)
+        return title, records
+    if kind == "grade" and part is not None and grade is not None:
+        add_grade(part, grade)
+        return _roster_scope_title("grade", part=part, grade=grade), records
+    if kind == "part" and part is not None:
+        for grade_no in sorted(tree.get(part, {})):
+            add_grade(part, grade_no)
+        return _roster_scope_title("part", part=part), records
+    for part_no in sorted(tree):
+        for grade_no in sorted(tree[part_no]):
+            add_grade(part_no, grade_no)
+    if loose:
+        records.extend(_roster_class_records(None, None, UNASSIGNED_CLASS, loose))
+    return _roster_scope_title("dept"), records
+
+
+def _roster_xlsx(title: str, records: list[dict], *, year: int) -> bytes:
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "명단"
+    last_col = len(_ROSTER_HEADERS)
+    sheet.merge_cells(start_row=1, start_column=1, end_row=1, end_column=last_col)
+    heading = sheet.cell(row=1, column=1, value=f"{int(year)}년도 {title} 교사·학생 명단")
+    heading.font = Font(name=_EXCEL_FONT, size=16, bold=True)
+    heading.alignment = Alignment(horizontal="center", vertical="center")
+    sheet.row_dimensions[1].height = 24
+    header_fill = PatternFill(fill_type="solid", fgColor="4A7FD4")
+    header_font = Font(name=_EXCEL_FONT, size=10, bold=True, color="FFFFFF")
+    body_font = Font(name=_EXCEL_FONT, size=10)
+    teacher_fill = _EXCEL_TEACHER_FILL
+    center = Alignment(horizontal="center", vertical="center")
+    thin = Border(
+        left=_EXCEL_THIN,
+        right=_EXCEL_THIN,
+        top=_EXCEL_THIN,
+        bottom=_EXCEL_THIN,
+    )
+    for col, label in enumerate(_ROSTER_HEADERS, start=1):
+        cell = sheet.cell(row=2, column=col, value=label)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.alignment = center
+        cell.border = thin
+    for index, record in enumerate(records, start=1):
+        values = (
+            index,
+            record["part"],
+            record["grade"],
+            record["klass"],
+            record["kind"],
+            record["name"],
+            record["gender"],
+            record["phone"],
+            record["role"],
+            record["team"],
+        )
+        fill = teacher_fill if record["kind"] == "교사" else None
+        for col, value in enumerate(values, start=1):
+            cell = sheet.cell(row=index + 2, column=col, value=value if value != "" else None)
+            cell.font = body_font
+            cell.alignment = center
+            cell.border = thin
+            if fill is not None:
+                cell.fill = fill
+    widths = (8, 12, 10, 10, 8, 14, 8, 16, 10, 12)
+    for col, width in enumerate(widths, start=1):
+        sheet.column_dimensions[get_column_letter(col)].width = width
+    sheet.auto_filter.ref = f"A2:{get_column_letter(last_col)}{max(2, len(records) + 2)}"
+    sheet.freeze_panes = "A3"
+    sheet.page_setup.orientation = "landscape"
+    sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
+    sheet.page_setup.fitToWidth = 1
+    sheet.page_setup.fitToHeight = 0
+    sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    sheet.print_title_rows = "1:2"
+    buffer = BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
+def _roster_scopes(rows: list[dict], homerooms: list[dict]) -> list[str]:
+    tree, _loose = _group_rows(rows, homerooms)
+    scopes = ["dept"]
+    for part in sorted(tree):
+        scopes.append(f"part:{part}")
+        for grade in sorted(tree[part]):
+            scopes.append(f"grade:{part}:{grade}")
+            for klass in sorted(tree[part][grade]):
+                scopes.append(f"class:{part}:{grade}:{klass}")
+    return scopes
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def _cached_roster_files(
+    year: int,
+    rows: list[dict],
+    homerooms: list[dict],
+    assistants: list[dict],
+) -> dict[str, dict[str, str]]:
+    files: dict[str, dict[str, str]] = {}
+    for scope in _roster_scopes(rows, homerooms):
+        title, records = _roster_records(rows, homerooms, assistants, scope)
+        payload = _roster_xlsx(title, records, year=year)
+        files[scope] = {
+            "name": _roster_file_name(year, title),
+            "b64": base64.b64encode(payload).decode("ascii"),
+        }
+    return files
+
+
+def render_roster_clicks(
+    rows: list[dict],
+    *,
+    year: int,
+    assistants: list[dict],
+    homerooms: list[dict],
+) -> None:
+    """조직도 반·학년·부·부서 칸을 누르면 해당 범위 명단 엑셀을 받는다."""
+    files = _cached_roster_files(int(year), rows, homerooms, assistants)
+    _ROSTER_CLICK(
+        data={"files": files},
+        key="tree_org_roster_click",
+        width="content",
     )
