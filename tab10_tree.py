@@ -486,9 +486,23 @@ def _render_staff(
                         st.markdown(_staff_html(person, photos=photos), unsafe_allow_html=True)
 
 
-def _org_node(label: str, sub: str = "", *, css: str = "", children: list[str] | None = None) -> str:
-    """조직도 한 칸. 자식이 있으면 아래에 선으로 잇는다."""
+def _org_node(
+    label: str,
+    sub: str = "",
+    *,
+    css: str = "",
+    children: list[str] | None = None,
+    photo_name: str = "",
+) -> str:
+    """조직도 한 칸. 자식이 있으면 아래에 선으로 잇는다.
+
+    photo_name이 있으면 교사 폴더에서 사진을 찾아 제목 아래에 둔다.
+    """
     text = f'<span class="org-label">{html.escape(label)}</span>'
+    if photo_name:
+        photo = _photo_html("teacher", photo_name)
+        if photo:
+            text += f'<span class="org-photos">{photo}</span>'
     if sub:
         text += f'<span class="org-sub">{html.escape(sub)}</span>'
     box = f'<div class="org-box {css}">{text}</div>'
@@ -993,9 +1007,10 @@ def _dept_excel_groups(classes: dict[int, list[dict]]) -> list[list[tuple[str, s
 
 
 _ORG_PASTORS = (("교장", "오정호 담임목사"), ("지도", "김희정 전도사"))
+_ORG_PASTOR_NAME = "김희정"
 _EXCEL_TEAM_ORDER = ("기섬부", "행정팀", "찬양팀", "예배지원팀", "공과팀", "새친구팀", "사랑팀")
 _EXCEL_LEADERS = (
-    ("지도", "김희정 전도사님", "010-3580-6748", "김희정"),
+    ("지도", "김희정 전도사님", "010-3580-6748", _ORG_PASTOR_NAME),
     ("교장", "오정호 담임목사님", "", "오정호"),
 )
 _EXCEL_FONT = "맑은 고딕"
@@ -1693,6 +1708,14 @@ _ORG_CHART_CSS = """
     white-space: nowrap;
 }
 .org-box.org-root { min-width: 7rem; font-size: 0.95rem; }
+.org-box.org-root .org-photo {
+    width: 3.6rem;
+    height: 4.6rem;
+    min-height: 4.6rem;
+    max-height: 4.6rem;
+    flex: 0 0 auto;
+    object-fit: cover;
+}
 .org-box.org-lead {
     background: #5ddec8;
     color: #0f3d36;
@@ -1878,7 +1901,8 @@ _ORG_CHART_CSS = """
 .org-student .org-photo + .org-person-name,
 .org-person .org-photos + .org-person-name { margin-top: 0.12rem; }
 .org-class > .org-box > .org-photos + .org-sub,
-.org-box.org-lead > .org-photos + .org-sub { margin-top: 0.12rem; }
+.org-box.org-lead > .org-photos + .org-sub,
+.org-box.org-root > .org-photos + .org-sub { margin-top: 0.12rem; }
 .org-photos {
     display: flex;
     flex-wrap: wrap;
@@ -1981,7 +2005,13 @@ def _render_org_chart(
     )
     dept = _org_node("부서", f"{len(rows)}명", children=dept_nodes or None)
     staff_node = _org_node("운영단", f"{len(staff)}명", children=_org_staff_nodes(staff) or None)
-    root = _org_node("전도사님", css="org-root", children=[dept, staff_node])
+    root = _org_node(
+        "전도사님",
+        _ORG_PASTOR_NAME,
+        css="org-root",
+        children=[dept, staff_node],
+        photo_name=_ORG_PASTOR_NAME,
+    )
     st.html(f'<div class="org-chart"><ul>{root}</ul></div>')
 
 
