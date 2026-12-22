@@ -11,7 +11,9 @@ from urllib.parse import urlparse, urlunparse
 import requests
 import streamlit as st
 import urllib3
-from supabase import Client, create_client
+from supabase import Client
+
+from tab11_student import _db_client
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -80,7 +82,7 @@ def _supabase_url(project: str) -> str:
 
 
 def _get_supabase() -> Client:
-    return create_client(_supabase_url(_secret("SUPABASE_PROJECT")), _secret("SUPABASE_KEY"))
+    return _db_client(_supabase_url(_secret("SUPABASE_PROJECT")), _secret("SUPABASE_KEY"))
 
 
 def _site_root(base_url: str) -> str:

@@ -5,14 +5,16 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import ssl
 from datetime import date
 from pathlib import Path
 from urllib.parse import quote
 
+import httpx
 import streamlit as st
 import streamlit.components.v1 as components
 from openai import OpenAI
-from supabase import create_client
+from supabase import ClientOptions, create_client
 
 VISIBLE_ROWS = 7
 GRID_ROW_HEIGHT = 35
@@ -103,6 +105,18 @@ def _supabase_url(project: str) -> str:
     return f"https://{project}.supabase.co"
 
 
+def _db_client(url: str, key: str):
+    """Supabase 클라이언트. TLS는 OS 인증서 저장소를 쓴다.
+
+    사내망이 HTTPS를 KIPOSSL로 검사해도 Windows가 그 인증서를 신뢰하면 연결된다.
+    """
+    return create_client(
+        url,
+        key,
+        options=ClientOptions(httpx_client=httpx.Client(verify=ssl.create_default_context())),
+    )
+
+
 def _homeroom_rows(client, year: int, columns: str = "*") -> list[dict]:
     """기준 연도 srnch_teacher 중 유형1이 담임인 행."""
     response = (
@@ -143,7 +157,7 @@ def _teacher_display_name(teachers: list[dict]) -> str:
 @st.cache_data(ttl=30, show_spinner=False)
 def _fetch_members(url: str, key: str, year: int) -> list[dict]:
     """srnch_members 전체와, year·part-grade-class로 조인한 srnch_teacher 전체를 붙인다."""
-    client = create_client(url, key)
+    client = _db_client(url, key)
     response = (
         client.table("srnch_members")
         .select("*")
@@ -182,7 +196,7 @@ def _grid_sort_key(row: dict) -> tuple:
 def _fetch_homerooms(url: str, key: str, year: int) -> list[dict]:
     """조직 구분용 담임. 학생이 없는 반의 담임도 포함한다."""
     return _homeroom_rows(
-        create_client(url, key),
+        _db_client(url, key),
         int(year),
         "year,teacher_name,part,grade,class,member_type2,member_type3,phone",
     )
@@ -755,7 +769,7 @@ def _apply_org_save(year: int, rows: list[dict], event: dict) -> tuple[int, int]
             continue
         planned.append((member_id, dept, grade, klass, group))
 
-    client = create_client(
+    client = _db_client(
         _supabase_url(_secret("SUPABASE_PROJECT")),
         _secret("SUPABASE_KEY"),
     )
@@ -807,7 +821,7 @@ def _next_member_id(client) -> int:
 
 
 def _member_client():
-    return create_client(
+    return _db_client(
         _supabase_url(_secret("SUPABASE_PROJECT")),
         _secret("SUPABASE_KEY"),
     )

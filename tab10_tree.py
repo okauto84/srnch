@@ -18,11 +18,10 @@ from openpyxl.utils import get_column_letter
 from openpyxl.utils.units import pixels_to_EMU, points_to_pixels
 from PIL import Image as PILImage
 from PIL import ImageOps
-from supabase import create_client
-
 from tab11_student import (
     DEFAULT_YEAR,
     YEAR_OPTIONS,
+    _db_client,
     _load_homerooms,
     _load_indexed,
     _render_chat,
@@ -385,7 +384,7 @@ def _fetch_staff(url: str, key: str, year: int) -> list[dict]:
     """기준 연도와 같고, 유형1이 담임이 아닌 srnch_teacher 행."""
     year = int(year)
     response = (
-        create_client(url, key)
+        _db_client(url, key)
         .table("srnch_teacher")
         .select("year,teacher_name,part,member_type1,member_type2,phone")
         .eq("year", year)
@@ -418,7 +417,7 @@ def _fetch_team_assistants(url: str, key: str, year: int) -> list[dict]:
     """반 배정 없이 팀(유형3)에만 속한 보조(유형2) srnch_teacher 행."""
     year = int(year)
     response = (
-        create_client(url, key)
+        _db_client(url, key)
         .table("srnch_teacher")
         .select("year,teacher_name,part,grade,class,member_type2,member_type3")
         .eq("year", year)

@@ -6,7 +6,7 @@ import re
 from datetime import date
 
 import streamlit as st
-from supabase import create_client
+from tab11_student import _db_client
 
 _LEGACY_GROUP_RE = re.compile(r"^(\d+)-(\d+)-(\d+)$")
 YEAR_OPTIONS = (2026, 2027)
@@ -66,7 +66,7 @@ TEACHER_KEY_SELECT = "year,teacher_name,part,member_type1"
 
 
 def _client():
-    return create_client(_supabase_url(_secret("SUPABASE_PROJECT")), _secret("SUPABASE_KEY"))
+    return _db_client(_supabase_url(_secret("SUPABASE_PROJECT")), _secret("SUPABASE_KEY"))
 
 
 def _parse_positive_int(value: object) -> int | None:
