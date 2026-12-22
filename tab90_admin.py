@@ -13,6 +13,7 @@ import streamlit as st
 import urllib3
 from supabase import Client
 
+import dimode_upload
 from tab11_student import _db_client
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -532,9 +533,33 @@ def render() -> None:
         selected_year = st.selectbox("기준 연도", options=list(YEAR_OPTIONS), key="admin_sync_year")
 
     sync_clicked = st.button("회원 동기화 실행", type="primary")
+    dimode_excel_clicked = st.button("디모데 엑셀 다운로드")
 
     if missing_dimode:
         st.caption("회원 동기화에는 다음 secrets가 필요합니다: " + ", ".join(missing_dimode))
+
+    if dimode_excel_clicked:
+        with st.spinner("디모데 엑셀 생성 중..."):
+            try:
+                xlsx_bytes, member_count = dimode_upload.build_upload_xlsx(dimode_upload.UPLOAD_YEAR)
+            except Exception as exc:  # noqa: BLE001
+                st.error(f"디모데 엑셀 생성 실패: {exc}")
+            else:
+                st.session_state["admin_dimode_xlsx"] = xlsx_bytes
+                st.session_state["admin_dimode_count"] = member_count
+
+    dimode_xlsx = st.session_state.get("admin_dimode_xlsx")
+    if dimode_xlsx:
+        member_count = int(st.session_state.get("admin_dimode_count") or 0)
+        st.success(f"{dimode_upload.UPLOAD_YEAR}년 학생 {member_count}명의 디모데 엑셀을 만들었습니다.")
+        st.download_button(
+            "엑셀 파일 받기",
+            data=dimode_xlsx,
+            file_name=dimode_upload.FILE_NAME,
+            mime=dimode_upload.XLSX_MIME,
+            key="admin_dimode_download",
+            on_click="ignore",
+        )
 
     if sync_clicked:
         if missing_dimode:
