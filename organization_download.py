@@ -825,6 +825,7 @@ def _roster_scope_title(
     part: int | None = None,
     grade: int | None = None,
     klass: int | None = None,
+    team: str = "",
 ) -> str:
     if scope == "dept":
         return "부서"
@@ -832,6 +833,8 @@ def _roster_scope_title(
         return _roster_part_label(part)
     if scope == "grade":
         return f"{_roster_part_label(part)} {_roster_grade_label(grade)}"
+    if scope == "team":
+        return f"{_roster_part_label(part)} {_roster_grade_label(grade)} {team}".strip()
     return f"{_roster_part_label(part)} {_roster_grade_label(grade)} {_class_name(klass or 0)}"
 
 
@@ -944,7 +947,8 @@ def _roster_records(
     kind = bits[0] if bits else "dept"
     part = _as_int(bits[1]) if len(bits) > 1 else None
     grade = _as_int(bits[2]) if len(bits) > 2 else None
-    klass = _as_int(bits[3]) if len(bits) > 3 else None
+    klass = _as_int(bits[3]) if kind != "team" and len(bits) > 3 else None
+    team_name = ":".join(bits[3:]).strip() if kind == "team" and len(bits) > 3 else ""
     records: list[dict] = []
 
     def add_class(part_no: int, grade_no: int, class_no: int) -> None:
@@ -985,9 +989,28 @@ def _roster_records(
             team = _class_team(classes[head]) if _class_has_lead(classes[head]) else ""
             add_team_assistants(part_no, grade_no, team)
 
+    def add_team(part_no: int, grade_no: int, team: str) -> None:
+        """팀장 반부터 그 팀의 하위 반까지 넣고, 팀 보조를 그 다음에 둔다."""
+        classes = tree.get(part_no, {}).get(grade_no, {})
+        for head, subs in _lead_groups(classes):
+            if head is None:
+                continue
+            found = _class_team(classes[head]) if _class_has_lead(classes[head]) else ""
+            if found != team:
+                continue
+            add_class(part_no, grade_no, head)
+            for class_no in subs:
+                add_class(part_no, grade_no, class_no)
+            add_team_assistants(part_no, grade_no, team)
+            return
+
     if kind == "class" and part is not None and grade is not None and klass is not None:
         add_class(part, grade, klass)
         title = _roster_scope_title("class", part=part, grade=grade, klass=klass)
+        return title, records
+    if kind == "team" and part is not None and grade is not None and team_name:
+        add_team(part, grade, team_name)
+        title = _roster_scope_title("team", part=part, grade=grade, team=team_name)
         return title, records
     if kind == "grade" and part is not None and grade is not None:
         add_grade(part, grade)
@@ -1075,7 +1098,14 @@ def _roster_scopes(rows: list[dict], homerooms: list[dict]) -> list[str]:
         scopes.append(f"part:{part}")
         for grade in sorted(tree[part]):
             scopes.append(f"grade:{part}:{grade}")
-            for klass in sorted(tree[part][grade]):
+            classes = tree[part][grade]
+            for head, _subs in _lead_groups(classes):
+                if head is None:
+                    continue
+                team = _class_team(classes[head]) if _class_has_lead(classes[head]) else ""
+                if team:
+                    scopes.append(f"team:{part}:{grade}:{team}")
+            for klass in sorted(classes):
                 scopes.append(f"class:{part}:{grade}:{klass}")
     return scopes
 
@@ -1105,7 +1135,7 @@ def render_roster_clicks(
     assistants: list[dict],
     homerooms: list[dict],
 ) -> None:
-    """조직도 반·학년·부·부서 칸을 누르면 해당 범위 명단 엑셀을 받는다."""
+    """조직도 반·팀·학년·부·부서 칸을 누르면 해당 범위 명단 엑셀을 받는다."""
     files = _cached_roster_files(int(year), rows, homerooms, assistants)
     _ROSTER_CLICK(
         data={"files": files},

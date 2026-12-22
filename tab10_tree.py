@@ -165,11 +165,8 @@ def _class_name(klass: int) -> str:
     return "미배정" if klass == UNASSIGNED_CLASS else f"{klass}반"
 
 
-_ASSISTANT_MARK = "[*](#org-assistant)"
-
-
 def _teacher_label(teacher: dict, *, photos: bool = False) -> str:
-    """담임 이름 옆에 연락처가 있으면 붙인다. 유형2가 보조이면 이름 뒤에 윗첨자 *를 둔다.
+    """담임 이름 옆에 연락처가 있으면 붙인다. 유형2가 보조이면 이름을 괄호로 감싼다.
 
     photos면 이름 바로 옆에 교사 사진을 둔다. 반 카드 헤더의 마크다운으로 그린다.
     """
@@ -182,7 +179,7 @@ def _teacher_label(teacher: dict, *, photos: bool = False) -> str:
         if src:
             photo = f" ![]({src})"
     if str(teacher.get("member_type2") or "").strip() == "보조":
-        name = f"{name}{_ASSISTANT_MARK}"
+        name = f"({name})"
     shown = f"{name}{photo}"
     phone = str(teacher.get("phone") or "").strip()
     if phone:
@@ -191,19 +188,21 @@ def _teacher_label(teacher: dict, *, photos: bool = False) -> str:
 
 
 def _class_teachers(rows: list[dict], *, photos: bool = False) -> list[str]:
-    """같은 반 담임 이름을 연락처와 함께, 이름순으로 모은다."""
-    found: dict[tuple[str, str], str] = {}
+    """같은 반 담임 이름을 연락처와 함께 모은다. 담임을 앞에, 보조를 뒤에 둔다."""
+    found: dict[tuple[str, str], tuple[str, bool]] = {}
     for teacher in _teachers_of(rows):
         label = _teacher_label(teacher, photos=photos)
         if not label:
             continue
         name = str(teacher.get("teacher_name") or "").strip()
         phone = str(teacher.get("phone") or "").strip()
+        is_assistant = str(teacher.get("member_type2") or "").strip() == "보조"
         key = (name, phone)
-        if key not in found or (_ASSISTANT_MARK in label and _ASSISTANT_MARK not in found[key]):
-            found[key] = label
+        if key not in found or (is_assistant and not found[key][1]):
+            found[key] = (label, is_assistant)
     if found:
-        return [found[key] for key in sorted(found)]
+        ordered = sorted(found, key=lambda key: (found[key][1], key[0], key[1]))
+        return [found[key][0] for key in ordered]
     names: list[str] = []
     for row in rows:
         teacher = str(row.get("teacher_name") or "").strip()
@@ -709,25 +708,39 @@ def _org_class_html(
     part: int | None = None,
     grade: int | None = None,
 ) -> str:
-    """반 칸. 반 이름 아래 담임 사진을 두고 그 아래에 담임(인원)을 쓴다.
+    """반 칸. 반 이름 아래 담임 사진을 두고 그 아래에 담임 이름을 쓴다.
 
+    교사 사진이 켜져 있으면 각 사진 아래에 이름을 두고, 보조는 괄호로 감싼다.
     name_lines가 있으면 그 줄 수 높이의 사각형에 학생을 두고, 사진은 이름 위에 둔다.
     part와 grade가 있으면 그 반 명단을 받을 수 있게 표시한다.
     """
+    entries = _class_teacher_entries(members)
     teachers = ", ".join(_class_teacher_labels(members))
-    count = f"{teachers}({len(members)}명)" if teachers else f"{len(members)}명"
-    has_lead = _class_has_lead(members)
-    lead = " org-lead" if has_lead else ""
-    team = _class_team(members) if has_lead else ""
-    team_html = f'<span class="org-team">{html.escape(team)}</span>' if team else ""
-    teacher_photos = "".join(
-        _photo_html("teacher", name) for name in _class_teacher_names(members)
+    photos_on = _org_photo_enabled("teacher")
+    people: list[str] = []
+    if photos_on:
+        for name, is_assistant in entries:
+            label = f"({name})" if is_assistant else name
+            photo = _photo_html("teacher", name)
+            photo_html = f'<span class="org-photos">{photo}</span>' if photo else ""
+            people.append(
+                f'<span class="org-person">'
+                f"{photo_html}"
+                f'<span class="org-person-name">{html.escape(label)}</span></span>'
+            )
+    photos_html = (
+        f'<span class="org-photos org-teacher-people">{"".join(people)}</span>'
+        if people
+        else ""
     )
-    photos_html = f'<span class="org-photos">{teacher_photos}</span>' if teacher_photos else ""
+    if photos_html:
+        count = f"({len(members)}명)"
+    else:
+        count = f"{teachers}({len(members)}명)" if teachers else f"{len(members)}명"
     export = f"class:{part}:{grade}:{klass}" if part is not None and grade is not None else ""
-    extra = f"{lead} org-export" if export else lead
+    extra = " org-export" if export else ""
     box = (
-        f'<div class="org-box{extra}"{_org_export_attr(export)}>{team_html}'
+        f'<div class="org-box{extra}"{_org_export_attr(export)}>'
         f'<span class="org-label">{_class_name(klass)}</span>'
         f'{photos_html}<span class="org-sub">{count}</span></div>'
     )
@@ -781,10 +794,24 @@ def _org_assistant_html(names: list[str]) -> str:
         parts.append(
             f'<span class="org-sub org-person">'
             f"{photo_html}"
-            f'<span class="org-person-name">{html.escape(name)}</span></span>'
+            f'<span class="org-person-name">({html.escape(name)})</span></span>'
         )
     box = f'<div class="org-box org-assist"><span class="org-label">보조</span>{"".join(parts)}</div>'
     return f'<div class="org-class">{box}</div>'
+
+
+def _org_team_html(team: str, *, export: str = "") -> str:
+    """학년 아래 팀명 칸. 팀명이 없으면 반 줄 맞춤용 빈 칸을 둔다.
+
+    export가 있으면 그 팀의 반 명단을 받을 수 있게 표시한다.
+    """
+    if not team:
+        return '<div class="org-team-box org-team-empty"></div>'
+    extra = " org-export" if export else ""
+    return (
+        f'<div class="org-box org-lead org-team-box{extra}"{_org_export_attr(export)}>'
+        f'<span class="org-label">{html.escape(team)}</span></div>'
+    )
 
 
 def _org_grade_node(
@@ -795,7 +822,7 @@ def _org_grade_node(
     name_lines: int,
     assistants: list[dict],
 ) -> str:
-    """학년 칸 아래 팀장 반을 가지로 두고, 하위 반은 팀장 반 아래 세로로 나열한다."""
+    """학년 칸 아래 팀명 칸을 두고, 그 아래 팀장 반과 하위 반을 세로로 나열한다."""
     count = sum(len(members) for members in classes.values())
     items: list[str] = []
     for head, subs in _lead_groups(classes):
@@ -817,7 +844,8 @@ def _org_grade_node(
             grade=grade,
         )
         stack_html = f'<div class="org-stack">{stack}</div>' if stack else ""
-        items.append(f"<li>{head_html}{stack_html}</li>")
+        team_export = f"team:{part}:{grade}:{team}" if team else ""
+        items.append(f"<li>{_org_team_html(team, export=team_export)}{head_html}{stack_html}</li>")
     export = f"grade:{part}:{grade}"
     box = (
         f'<div class="org-box org-export"{_org_export_attr(export)}>'
@@ -862,8 +890,8 @@ def _class_teacher_names(rows: list[dict]) -> list[str]:
     return sorted(names)
 
 
-def _class_teacher_labels(rows: list[dict]) -> list[str]:
-    """조직도 반 칸용 담임 이름. 유형2가 보조이면 이름 뒤에 윗첨자 *를 붙인다."""
+def _class_teacher_entries(rows: list[dict]) -> list[tuple[str, bool]]:
+    """반 교사 이름과 보조 여부. 담임을 앞에, 보조를 뒤에 이름순으로 둔다."""
     assistant: dict[str, bool] = {}
     for teacher in _teachers_of(rows):
         name = str(teacher.get("teacher_name") or "").strip()
@@ -872,13 +900,18 @@ def _class_teacher_labels(rows: list[dict]) -> list[str]:
         is_assistant = str(teacher.get("member_type2") or "").strip() == "보조"
         assistant[name] = assistant.get(name, False) or is_assistant
     if not assistant:
-        return [html.escape(name) for name in _class_teacher_names(rows)]
+        return [(name, False) for name in _class_teacher_names(rows)]
+    regular = sorted(name for name, flag in assistant.items() if not flag)
+    helpers = sorted(name for name, flag in assistant.items() if flag)
+    return [(name, False) for name in regular] + [(name, True) for name in helpers]
+
+
+def _class_teacher_labels(rows: list[dict]) -> list[str]:
+    """조직도 반 칸용 담임 이름. 유형2가 보조이면 이름을 괄호로 감싼다."""
     labels: list[str] = []
-    for name in sorted(assistant):
+    for name, is_assistant in _class_teacher_entries(rows):
         text = html.escape(name)
-        if assistant[name]:
-            text += "<sup>*</sup>"
-        labels.append(text)
+        labels.append(f"({text})" if is_assistant else text)
     return labels
 
 
@@ -1121,6 +1154,15 @@ _ORG_CHART_CSS = """
     background: #5ddec8;
     color: #0f3d36;
 }
+.org-box.org-team-box {
+    min-width: 5.5rem;
+    box-sizing: border-box;
+    justify-content: center;
+}
+.org-team-empty {
+    min-width: 5.5rem;
+    min-height: 0;
+}
 .org-box.org-assist {
     background: #e6e6e6;
     color: #333;
@@ -1131,9 +1173,8 @@ _ORG_CHART_CSS = """
     outline-offset: 1px;
     filter: brightness(1.08);
 }
-.org-box.org-lead.org-export:hover { outline-color: #0f3d36; }
+.org-box.org-team-box.org-export:hover { outline-color: #0f3d36; }
 .org-box .org-label { font-weight: 700; }
-.org-box .org-team { font-weight: 800; }
 .org-box .org-sub { font-size: 0.72rem; opacity: 0.9; }
 .org-box .org-sub sup { font-size: 0.75em; line-height: 0; }
 .org-class {
@@ -1164,12 +1205,34 @@ _ORG_CHART_CSS = """
     width: 100%;
     min-height: 4.6rem;
 }
+.org-class > .org-box .org-teacher-people {
+    align-items: flex-start;
+    min-height: 0;
+}
+.org-class > .org-box .org-teacher-people .org-person {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+.org-class > .org-box .org-teacher-people .org-photos {
+    min-height: 0;
+    flex: 0 0 auto;
+}
+.org-class > .org-box .org-teacher-people .org-person-name {
+    margin-top: 0.12rem;
+    font-size: 0.72rem;
+    line-height: 1.25;
+    opacity: 0.9;
+}
 .org-class > .org-box .org-photo {
     width: 3.6rem;
     height: 100%;
     min-height: 4.6rem;
     flex: 0 0 auto;
     object-fit: cover;
+}
+.org-class > .org-box .org-teacher-people .org-photo {
+    height: 4.6rem;
 }
 .org-class .org-box { min-width: 5.5rem; box-sizing: border-box; }
 .org-names.org-names-fixed {
@@ -1228,25 +1291,41 @@ _ORG_CHART_CSS = """
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: max-content;
-    grid-template-rows: auto auto auto;
+    grid-template-rows: auto auto auto auto;
     align-items: stretch;
     justify-content: center;
 }
 .org-grade-row > li {
     display: grid;
     grid-template-rows: subgrid;
-    grid-row: span 3;
+    grid-row: span 4;
     align-items: stretch;
     justify-items: stretch;
+}
+.org-grade-row > li > .org-team-box {
+    grid-row: 1;
+    align-self: stretch;
+    justify-self: stretch;
+    width: 100%;
 }
 .org-grade-row > li > .org-class {
     display: grid;
     grid-template-rows: subgrid;
-    grid-row: span 2;
+    grid-row: 2 / span 2;
+    position: relative;
     width: 100%;
+    margin-top: 18px;
+}
+.org-grade-row > li > .org-class::before {
+    content: "";
+    position: absolute;
+    top: -18px;
+    left: 50%;
+    height: 18px;
+    border-left: 2px solid #4a7fd4;
 }
 .org-grade-row > li > .org-stack {
-    grid-row: 3;
+    grid-row: 4;
     align-self: start;
     justify-self: center;
 }
@@ -1520,14 +1599,6 @@ def render(*, force_refresh: bool = False) -> None:
             vertical-align: middle;
             margin: 0 0.2rem;
             background: #fff;
-        }
-        [data-testid="stExpander"] a[href$="#org-assistant"] {
-            color: inherit !important;
-            font-size: 0.65em;
-            line-height: 0;
-            vertical-align: super;
-            text-decoration: none !important;
-            pointer-events: none;
         }
         p.tree-member-male { color: #1565c0 !important; }
         p.tree-member-female { color: #e23d84 !important; }
