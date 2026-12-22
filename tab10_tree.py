@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import html
 import re
 from io import BytesIO
@@ -35,14 +34,6 @@ from tab20_teacher import TEACHER_TYPE_OPTIONS
 _STAFF_TYPE_ORDER = [name for name in TEACHER_TYPE_OPTIONS if name != "담임"]
 _PHOTO_ROOT = Path(__file__).resolve().parent / "photo"
 _PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp"}
-_PHOTO_MIME = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".bmp": "image/bmp",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-}
 _PHOTO_ALPHA_RE = re.compile(r"[A-Za-z]")
 _PHOTO_URL = "https://raw.githubusercontent.com/okauto84/srnch/main/photo"
 
@@ -509,7 +500,11 @@ def _org_node(
     """
     text = f'<span class="org-label">{html.escape(label)}</span>'
     if photo_name:
-        photo = _pastor_photo_html() if css == "org-root" else _photo_html("teacher", photo_name)
+        photo = (
+            _pastor_photo_html()
+            if css == "org-root"
+            else _photo_html("teacher", photo_name)
+        )
         if photo:
             text += f'<span class="org-photos">{photo}</span>'
     if sub:
@@ -631,26 +626,14 @@ def _photo_src(kind: str, name: object) -> str:
     return src
 
 
-def _photo_data_uri(kind: str, name: object) -> str:
-    """로컬 사진 파일을 화면 img에 바로 넣을 data URI로 바꾼다."""
-    chosen = _chosen_photo(kind, name)
-    if chosen is None or not chosen.is_file():
-        return ""
-    mime = _PHOTO_MIME.get(chosen.suffix.lower())
-    if not mime:
-        return ""
-    try:
-        payload = base64.b64encode(chosen.read_bytes()).decode("ascii")
-    except OSError:
-        return ""
-    return f"data:{mime};base64,{payload}"
-
-
 def _pastor_photo_html() -> str:
-    """전도사님 사진. 교사·학생 사진 체크와 따로, 교사 폴더의 김희정 사진을 붙인다."""
-    src = _photo_data_uri("teacher", _ORG_PASTOR_NAME) or _photo_src("teacher", _ORG_PASTOR_NAME)
-    if not src:
-        src = f"{_PHOTO_URL}/teacher/{quote(_ORG_PASTOR_NAME + '.png')}"
+    """전도사님 사진. 교사사진 체크가 켜져 있을 때 교사 폴더의 김희정 사진을 붙인다."""
+    photo = _photo_html("teacher", _ORG_PASTOR_NAME)
+    if photo:
+        return photo
+    if not _org_photo_enabled("teacher"):
+        return ""
+    src = f"{_PHOTO_URL}/teacher/{quote(_ORG_PASTOR_NAME + '.png')}"
     return f'<img class="org-photo" alt="" src="{src}">'
 
 
@@ -1518,7 +1501,7 @@ def _org_board_xlsx(
         paint(4, col, "", font_name, "m", "", "", "")
         paint(4, col + 1, "", font_name, "", "m", "", "")
         merge(4, col, col + 1)
-        sheet.row_dimensions[4].height = 51
+        sheet.row_dimensions[4].height = 51 if teacher_photos else 16
         phone_text = _excel_phone(phone, full=True)
         if phone_text:
             paint(5, col, name, font_name, "m", "", "", "")
@@ -1533,10 +1516,7 @@ def _org_board_xlsx(
             paint(6, col, "", font_name, "m", "", "", "m")
             paint(6, col + 1, "", font_name, "", "m", "", "m")
             sheet.merge_cells(start_row=5, start_column=col, end_row=6, end_column=col + 1)
-        show_leader_photo = bool(photo_name) and (
-            teacher_photos or photo_name == _ORG_PASTOR_NAME
-        )
-        if show_leader_photo:
+        if teacher_photos and photo_name:
             picture = _excel_picture(photo_name, 100, 64, buffers)
             if picture is not None:
                 _excel_place(sheet, picture, 4, col, span=2)
