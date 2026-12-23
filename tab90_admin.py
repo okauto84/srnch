@@ -541,21 +541,23 @@ def render() -> None:
     if dimode_excel_clicked:
         with st.spinner("디모데 엑셀 생성 중..."):
             try:
-                xlsx_bytes, member_count = dimode_upload.build_upload_xlsx(dimode_upload.UPLOAD_YEAR)
+                xlsx_bytes, member_count = dimode_upload.build_upload_xlsx(int(selected_year))
             except Exception as exc:  # noqa: BLE001
                 st.error(f"디모데 엑셀 생성 실패: {exc}")
             else:
                 st.session_state["admin_dimode_xlsx"] = xlsx_bytes
                 st.session_state["admin_dimode_count"] = member_count
+                st.session_state["admin_dimode_year"] = int(selected_year)
 
     dimode_xlsx = st.session_state.get("admin_dimode_xlsx")
     if dimode_xlsx:
         member_count = int(st.session_state.get("admin_dimode_count") or 0)
-        st.success(f"{dimode_upload.UPLOAD_YEAR}년 학생 {member_count}명의 디모데 엑셀을 만들었습니다.")
+        excel_year = int(st.session_state.get("admin_dimode_year") or selected_year)
+        st.success(f"{excel_year}년 학생 {member_count}명의 디모데 엑셀을 만들었습니다.")
         st.download_button(
             "엑셀 파일 받기",
             data=dimode_xlsx,
-            file_name=dimode_upload.FILE_NAME,
+            file_name=dimode_upload.file_name(excel_year),
             mime=dimode_upload.XLSX_MIME,
             key="admin_dimode_download",
             on_click="ignore",

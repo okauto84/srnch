@@ -1,8 +1,7 @@
-"""디모데 업로드용 엑셀: 2027년 학생의 조직1을 부·학년·반으로 채운다."""
+"""디모데 업로드용 엑셀: 기준 연도 학생을 조직 컬럼 양식으로 만든다."""
 
 from __future__ import annotations
 
-from datetime import date, datetime
 from io import BytesIO
 from typing import Any
 
@@ -10,14 +9,13 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
-UPLOAD_YEAR = 2027
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-FILE_NAME = f"디모데_업로드_{UPLOAD_YEAR}.xlsx"
+ORG_CATEGORY = "어린이"
+ORG1 = "03.유년"
 
 HEADERS = (
     "교인 id",
     "교인 이름",
-    "구분",
     "연도",
     "조직구분",
     "조직1",
@@ -28,11 +26,15 @@ HEADERS = (
     "기존 활동여부",
     "등록일",
 )
-_MEMBER_COLUMNS = "id,name,name_distinct,year,part,grade,class,registered_at"
+_MEMBER_COLUMNS = "id,name,name_distinct,year,part,grade,class"
 _FONT = "맑은 고딕"
 _HEADER_FILL = PatternFill(fill_type="solid", fgColor="D9D9D9")
 _THIN = Side(style="thin", color="B0B0B0")
-_WIDTHS = (12, 14, 8, 10, 12, 36, 12, 12, 12, 12, 14, 14)
+_WIDTHS = (12, 16, 10, 12, 12, 12, 12, 12, 12, 14, 14)
+
+
+def file_name(year: int) -> str:
+    return f"디모데_업로드_{int(year)}.xlsx"
 
 
 def _secret(name: str) -> str:
@@ -63,30 +65,33 @@ def _as_text(value: object) -> str:
     return str(value).strip()
 
 
-def org1_from_part_grade_class(part: object, grade: object, klass: object) -> str:
-    """part, grade, class로 디모데 조직1 문구를 만든다.
+def member_display_name(row: dict[str, Any]) -> str:
+    """이름과 이름 구분을 붙여 교인 이름을 만든다. 예: 강다니엘 + A → 강다니엘A"""
+    return f"{_as_text(row.get('name'))}{_as_text(row.get('name_distinct'))}"
 
-    예: 1, 1, 1 → 03.유년 - 유년1부 - 1학년 - 01반
-    """
+
+def org2_from_part(part: object) -> str:
+    """part 1 → 유년1부, part 2 → 유년2부."""
     part_no = _as_int(part)
+    if part_no is None:
+        return ""
+    return f"유년{part_no}부"
+
+
+def org3_from_grade(grade: object) -> str:
+    """grade 1 → 1학년."""
     grade_no = _as_int(grade)
+    if grade_no is None:
+        return ""
+    return f"{grade_no}학년"
+
+
+def org4_from_class(klass: object) -> str:
+    """class 1 → 01반, 15 → 15반."""
     class_no = _as_int(klass)
-    if part_no is None or grade_no is None or class_no is None:
+    if class_no is None:
         return ""
-    return f"03.유년 - 유년{part_no}부 - {grade_no}학년 - {class_no:02d}반"
-
-
-def _registered_date(value: object) -> str:
-    if value is None or value == "":
-        return ""
-    if isinstance(value, datetime):
-        return value.date().isoformat()
-    if isinstance(value, date):
-        return value.isoformat()
-    text = str(value).strip()
-    if not text:
-        return ""
-    return text[:10]
+    return f"{class_no:02d}반"
 
 
 def _sort_key(row: dict[str, Any]) -> tuple:
@@ -100,7 +105,7 @@ def _sort_key(row: dict[str, Any]) -> tuple:
     return (missing, part or 0, grade or 0, klass or 0, name, distinct, member_id)
 
 
-def fetch_members(year: int = UPLOAD_YEAR) -> list[dict[str, Any]]:
+def fetch_members(year: int) -> list[dict[str, Any]]:
     """기준 연도 srnch_members를 모두 읽는다."""
     from tab11_student import _db_client, _supabase_url
 
@@ -125,26 +130,25 @@ def fetch_members(year: int = UPLOAD_YEAR) -> list[dict[str, Any]]:
     return found
 
 
-def member_excel_row(row: dict[str, Any], year: int = UPLOAD_YEAR) -> list[Any]:
-    """이미지 양식 한 줄. 조직1은 DB children_group이 아니라 부·학년·반으로 만든다."""
+def member_excel_row(row: dict[str, Any], year: int) -> list[Any]:
+    """첨부 양식 한 줄. 활동 여부·기존 활동여부·등록일은 공백이다."""
     return [
         _as_int(row.get("id")),
-        _as_text(row.get("name")),
-        _as_text(row.get("name_distinct")),
+        member_display_name(row),
         int(year),
+        ORG_CATEGORY,
+        ORG1,
+        org2_from_part(row.get("part")),
+        org3_from_grade(row.get("grade")),
+        org4_from_class(row.get("class")),
         "",
-        org1_from_part_grade_class(row.get("part"), row.get("grade"), row.get("class")),
         "",
         "",
-        "",
-        "",
-        "",
-        _registered_date(row.get("registered_at")),
     ]
 
 
-def build_upload_xlsx(year: int = UPLOAD_YEAR) -> tuple[bytes, int]:
-    """2027년 학생 전체를 디모데 업로드 엑셀로 만든다."""
+def build_upload_xlsx(year: int) -> tuple[bytes, int]:
+    """기준 연도 학생 전체를 디모데 업로드 엑셀로 만든다."""
     members = fetch_members(year)
     book = Workbook()
     sheet = book.active
@@ -167,7 +171,7 @@ def build_upload_xlsx(year: int = UPLOAD_YEAR) -> tuple[bytes, int]:
         for col, value in enumerate(values, start=1):
             cell = sheet.cell(row=index, column=col, value=value if value != "" else None)
             cell.font = body_font
-            cell.alignment = left if col in (2, 6) else center
+            cell.alignment = left if col == 2 else center
             cell.border = border
 
     for col, width in enumerate(_WIDTHS, start=1):
