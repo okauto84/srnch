@@ -1168,12 +1168,11 @@ _ORG_CHART_CSS = """
     color: #333;
 }
 .org-box.org-export { cursor: pointer; }
-.org-box.org-export:hover {
-    outline: 2px solid #ffffff;
+.org-box:hover {
+    outline: 2px solid #0f3d36;
     outline-offset: 1px;
     filter: brightness(1.08);
 }
-.org-box.org-team-box.org-export:hover { outline-color: #0f3d36; }
 .org-box .org-label { font-weight: 700; }
 .org-box .org-sub { font-size: 0.72rem; opacity: 0.9; }
 .org-box .org-sub sup { font-size: 0.75em; line-height: 0; }
