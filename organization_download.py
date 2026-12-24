@@ -749,7 +749,8 @@ def render_download(
     )
 
 
-_ROSTER_HEADERS = ("순번", "부", "학년", "반", "구분", "이름", "성별", "연락처", "역할", "팀")
+_ROSTER_HEADERS = ("순번", "부", "학년", "반", "구분", "이름", "성별", "연락처", "주소", "역할", "팀")
+_ROSTER_ADDRESS_COL = _ROSTER_HEADERS.index("주소") + 1
 _ROSTER_CLICK = st.components.v2.component(
     "org_roster_click",
     html="<div hidden></div>\n",
@@ -817,6 +818,14 @@ def _roster_student_name(row: dict) -> str:
     name = str(row.get("name") or "").strip()
     mark = str(row.get("name_distinct") or "").strip()
     return f"{name}{mark}" or "(이름 없음)"
+
+
+def _roster_student_address(row: dict) -> str:
+    return str(row.get("jibeon_address") or "").strip()
+
+
+def _roster_teacher_address(row: dict) -> str:
+    return str(row.get("address") or "").strip()
 
 
 def _roster_scope_title(
@@ -907,6 +916,7 @@ def _roster_class_records(
                 "name": name,
                 "gender": "",
                 "phone": _excel_phone(str(teacher.get("phone") or ""), full=True),
+                "address": _roster_teacher_address(teacher),
                 "role": _roster_teacher_role(teacher),
                 "team": str(teacher.get("member_type3") or "").strip() or class_team,
             }
@@ -929,6 +939,7 @@ def _roster_class_records(
                     str(member.get("mobile") or member.get("phone") or ""),
                     full=True,
                 ),
+                "address": _roster_student_address(member),
                 "role": "",
                 "team": class_team,
             }
@@ -971,6 +982,7 @@ def _roster_records(
                     "name": str(teacher.get("teacher_name") or "").strip(),
                     "gender": "",
                     "phone": _excel_phone(str(teacher.get("phone") or ""), full=True),
+                    "address": _roster_teacher_address(teacher),
                     "role": "보조",
                     "team": team,
                 }
@@ -1064,6 +1076,7 @@ def _roster_xlsx(title: str, records: list[dict], *, year: int) -> bytes:
             record["name"],
             record["gender"],
             record["phone"],
+            record.get("address") or "",
             record["role"],
             record["team"],
         )
@@ -1071,11 +1084,15 @@ def _roster_xlsx(title: str, records: list[dict], *, year: int) -> bytes:
         for col, value in enumerate(values, start=1):
             cell = sheet.cell(row=index + 2, column=col, value=value if value != "" else None)
             cell.font = body_font
-            cell.alignment = center
+            cell.alignment = (
+                Alignment(horizontal="left", vertical="center")
+                if col == _ROSTER_ADDRESS_COL
+                else center
+            )
             cell.border = thin
             if fill is not None:
                 cell.fill = fill
-    widths = (8, 12, 10, 10, 8, 14, 8, 16, 10, 12)
+    widths = (8, 12, 10, 10, 8, 14, 8, 16, 40, 10, 12)
     for col, width in enumerate(widths, start=1):
         sheet.column_dimensions[get_column_letter(col)].width = width
     sheet.auto_filter.ref = f"A2:{get_column_letter(last_col)}{max(2, len(records) + 2)}"

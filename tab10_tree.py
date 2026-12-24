@@ -247,12 +247,12 @@ def _section_controls(
 ) -> tuple[bool, int]:
     """제목, 사진 체크, 접기·펼치기를 한 줄로 두고 목록의 열림 상태를 돌려준다.
 
-    처음에는 교사 사진만 켜 둔다. students가 없으면 학생 사진 체크는 두지 않는다.
+    처음에는 교사·학생 사진을 모두 끈다. students가 없으면 학생 사진 체크는 두지 않는다.
     """
     teacher_key = f"tree_{scope}_teacher_photos"
     student_key = f"tree_{scope}_student_photos"
     if teacher_key not in st.session_state:
-        st.session_state[teacher_key] = True
+        st.session_state[teacher_key] = False
     if students and student_key not in st.session_state:
         st.session_state[student_key] = False
     if students:
@@ -408,7 +408,7 @@ def _fetch_team_assistants(url: str, key: str, year: int) -> list[dict]:
     response = (
         _db_client(url, key)
         .table("srnch_teacher")
-        .select("year,teacher_name,part,grade,class,member_type2,member_type3")
+        .select("year,teacher_name,part,grade,class,member_type2,member_type3,phone,address")
         .eq("year", year)
         .eq("member_type2", "보조")
         .limit(2000)
@@ -660,10 +660,10 @@ def _pastor_photo_html() -> str:
 
 
 def _org_photo_enabled(kind: str) -> bool:
-    """조직도 사진 체크. 처음에는 교사 사진만 켜져 있다."""
+    """조직도 사진 체크. 처음에는 교사·학생 사진을 모두 끈다."""
     if kind == "student":
         return bool(st.session_state.get("tree_org_student_photos"))
-    return bool(st.session_state.get("tree_org_teacher_photos", True))
+    return bool(st.session_state.get("tree_org_teacher_photos"))
 
 
 def _photo_html(
@@ -1426,7 +1426,7 @@ def _render_org_chart(
 
     st.markdown(_ORG_CHART_CSS, unsafe_allow_html=True)
     if "tree_org_teacher_photos" not in st.session_state:
-        st.session_state["tree_org_teacher_photos"] = True
+        st.session_state["tree_org_teacher_photos"] = False
     if "tree_org_student_photos" not in st.session_state:
         st.session_state["tree_org_student_photos"] = False
     teacher_photos = bool(st.session_state["tree_org_teacher_photos"])

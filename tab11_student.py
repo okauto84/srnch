@@ -198,7 +198,7 @@ def _fetch_homerooms(url: str, key: str, year: int) -> list[dict]:
     return _homeroom_rows(
         _db_client(url, key),
         int(year),
-        "year,teacher_name,part,grade,class,member_type2,member_type3,phone",
+        "year,teacher_name,part,grade,class,member_type2,member_type3,phone,address",
     )
 
 
