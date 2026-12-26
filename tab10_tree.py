@@ -1088,13 +1088,13 @@ def _org_leader_card(role: str, display_name: str, photo_name: str) -> str:
     """조직도 맨 위 지도·교장·부장 칸. 역할, 사진, 이름을 위에서부터 둔다."""
     photo = _photo_html("teacher", photo_name) if photo_name else ""
     name = (
-        f'<span class="org-leader-name">{html.escape(display_name)}</span>'
+        f'<span class="org-sub">{html.escape(display_name)}</span>'
         if display_name
         else ""
     )
     return (
-        f'<div class="org-leader">'
-        f'<span class="org-leader-role">{html.escape(role)}</span>'
+        f'<div class="org-box org-leader">'
+        f'<span class="org-label">{html.escape(role)}</span>'
         f"{photo}{name}</div>"
     )
 
@@ -1145,39 +1145,17 @@ _ORG_CHART_CSS = """
     margin: 0 0 1.2rem;
 }
 .org-leader {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
     width: 8.6rem;
-    border: 2px solid #222;
-    background: #fff;
-    color: #222;
-    box-sizing: border-box;
-}
-.org-leader-role {
-    width: 100%;
-    padding: 0.28rem 0.4rem;
-    border-bottom: 1px solid #222;
-    text-align: center;
-    font-size: 0.92rem;
-    font-weight: 700;
-    line-height: 1.3;
+    min-width: 8.6rem;
     box-sizing: border-box;
 }
 .org-leader .org-photo {
-    width: 6.4rem;
-    height: 7.8rem;
-    min-height: 7.8rem;
-    max-height: 7.8rem;
-    margin: 0.45rem 0 0.2rem;
+    width: 3.6rem;
+    height: 4.6rem;
+    min-height: 4.6rem;
+    max-height: 4.6rem;
+    margin-top: 0.12rem;
     object-fit: cover;
-    background: #fff;
-}
-.org-leader-name {
-    padding: 0.15rem 0.4rem 0.45rem;
-    text-align: center;
-    font-size: 0.82rem;
-    line-height: 1.3;
 }
 .org-chart-body {
     display: flex;
