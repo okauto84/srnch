@@ -31,7 +31,6 @@ from tab10_tree import (
     _staff_is_lead,
     _staff_sort_key,
     _staff_type2_key,
-    _teachers_of,
 )
 from tab11_student import DEFAULT_YEAR
 
@@ -774,7 +773,16 @@ def render_download(
     )
 
 
-_ROSTER_HEADERS = ("순번", "부", "학년", "반", "구분", "이름", "성별", "연락처", "주소", "역할", "팀")
+_ROSTER_HEADERS = (
+    "이름",
+    "생년월일",
+    "출석등급",
+    "성별",
+    "핸드폰",
+    "주소",
+    "반",
+    "담임 선생님",
+)
 _ROSTER_ADDRESS_COL = _ROSTER_HEADERS.index("주소") + 1
 _ROSTER_CLICK = st.components.v2.component(
     "org_roster_click",
@@ -823,22 +831,6 @@ def _roster_grade_label(grade: int | None) -> str:
     return "" if grade is None else f"{grade}학년"
 
 
-def _roster_teacher_role(row: dict) -> str:
-    role = str(row.get("member_type2") or "").strip()
-    return role or "담임"
-
-
-def _roster_teacher_sort(row: dict) -> tuple:
-    role = str(row.get("member_type2") or "").strip()
-    if role == "팀장":
-        order = 0
-    elif role == "보조":
-        order = 2
-    else:
-        order = 1
-    return (order, str(row.get("teacher_name") or "").strip())
-
-
 def _roster_student_name(row: dict) -> str:
     name = str(row.get("name") or "").strip()
     mark = str(row.get("name_distinct") or "").strip()
@@ -849,8 +841,36 @@ def _roster_student_address(row: dict) -> str:
     return str(row.get("jibeon_address") or "").strip()
 
 
-def _roster_teacher_address(row: dict) -> str:
-    return str(row.get("address") or "").strip()
+def _roster_birth_date(row: dict) -> str:
+    raw = row.get("birth_date")
+    if raw is None:
+        return ""
+    text = str(raw).strip()
+    if not text:
+        return ""
+    if "T" in text:
+        text = text.split("T", 1)[0]
+    return text[:10] if len(text) >= 10 and text[4:5] == "-" else text
+
+
+def _roster_level(row: dict) -> str:
+    raw = row.get("level")
+    return "" if raw is None else str(raw).strip()
+
+
+def _roster_class_label(klass: int | None, member: dict | None = None) -> str:
+    if klass is None and member is not None:
+        klass = _as_int(member.get("class"))
+    if klass is None:
+        return ""
+    return _class_name(klass)
+
+
+def _roster_homeroom_name(members: list[dict], member: dict) -> str:
+    shown = str(member.get("teacher_name") or "").strip()
+    if shown:
+        return shown
+    return ", ".join(_class_teacher_names(members))
 
 
 def _roster_scope_title(
@@ -874,99 +894,28 @@ def _roster_scope_title(
 
 def _roster_file_name(year: int, title: str) -> str:
     safe = re.sub(r'[\\/:*?"<>|]+', "_", title).strip() or "명단"
-    return f"{safe}_교사학생명단_{int(year)}.xlsx"
-
-
-def _roster_assistants(
-    assistants: list[dict],
-    *,
-    part: int,
-    grade: int | None,
-    teams: set[str],
-) -> list[dict]:
-    found: dict[str, dict] = {}
-    for row in assistants:
-        name = str(row.get("teacher_name") or "").strip()
-        team = str(row.get("member_type3") or "").strip()
-        if not name or team not in teams:
-            continue
-        if _as_int(row.get("part")) not in (None, part):
-            continue
-        if grade is not None and _as_int(row.get("grade")) not in (None, grade):
-            continue
-        found.setdefault(name, row)
-    return [found[name] for name in sorted(found)]
-
-
-def _roster_class_team(members: list[dict]) -> str:
-    """반 학생에게 넣을 팀명. 팀장 팀이 있으면 그걸 쓰고, 없으면 담임 팀명을 쓴다."""
-    team = _class_team(members)
-    if team:
-        return team
-    teams = sorted(
-        {
-            str(teacher.get("member_type3") or "").strip()
-            for teacher in _teachers_of(members)
-        }
-        - {""}
-    )
-    return ", ".join(teams)
+    return f"{safe}_학생명단_{int(year)}.xlsx"
 
 
 def _roster_class_records(
-    part: int | None,
-    grade: int | None,
     klass: int | None,
     members: list[dict],
 ) -> list[dict]:
     records: list[dict] = []
-    teachers = []
-    if isinstance(members, _ClassRows):
-        teachers = list(members.teachers)
-    elif members:
-        teachers = list(_teachers_of(members))
-    seen: set[str] = set()
-    class_team = _roster_class_team(members)
-    for teacher in sorted(teachers, key=_roster_teacher_sort):
-        name = str(teacher.get("teacher_name") or "").strip()
-        if not name or name in seen:
-            continue
-        seen.add(name)
+    for member in sorted(members, key=_roster_student_name):
         records.append(
             {
-                "part": _roster_part_label(part),
-                "grade": _roster_grade_label(grade),
-                "klass": _class_name(klass) if klass is not None else "",
-                "kind": "교사",
-                "name": name,
-                "gender": "",
-                "phone": _excel_phone(str(teacher.get("phone") or ""), full=True),
-                "address": _roster_teacher_address(teacher),
-                "role": _roster_teacher_role(teacher),
-                "team": str(teacher.get("member_type3") or "").strip() or class_team,
-            }
-        )
-    students = sorted(members, key=_roster_student_name)
-    for member in students:
-        records.append(
-            {
-                "part": _roster_part_label(part if part is not None else _as_int(member.get("part"))),
-                "grade": _roster_grade_label(grade if grade is not None else _as_int(member.get("grade"))),
-                "klass": (
-                    _class_name(klass)
-                    if klass is not None
-                    else _class_name(_as_int(member.get("class")) or UNASSIGNED_CLASS)
-                ),
-                "kind": "학생",
                 "name": _roster_student_name(member),
+                "birth_date": _roster_birth_date(member),
+                "level": _roster_level(member),
                 "gender": str(member.get("gender") or "").strip(),
-                "phone": _excel_phone(
+                "mobile": _excel_phone(
                     str(member.get("mobile") or member.get("phone") or ""),
                     full=True,
                 ),
                 "address": _roster_student_address(member),
-                "role": "",
-                "team": class_team,
+                "klass": _roster_class_label(klass, member),
+                "teacher": _roster_homeroom_name(members, member),
             }
         )
     return records
@@ -975,7 +924,7 @@ def _roster_class_records(
 def _roster_records(
     rows: list[dict],
     homerooms: list[dict],
-    assistants: list[dict],
+    _assistants: list[dict],
     scope: str,
 ) -> tuple[str, list[dict]]:
     tree, loose = _group_rows(rows, homerooms)
@@ -991,27 +940,7 @@ def _roster_records(
         members = tree.get(part_no, {}).get(grade_no, {}).get(class_no)
         if members is None:
             return
-        records.extend(_roster_class_records(part_no, grade_no, class_no, members))
-
-    def add_team_assistants(part_no: int, grade_no: int, team: str) -> None:
-        """팀 보조는 그 팀의 반 목록 바로 다음에 둔다."""
-        if not team:
-            return
-        for teacher in _roster_assistants(assistants, part=part_no, grade=grade_no, teams={team}):
-            records.append(
-                {
-                    "part": _roster_part_label(part_no),
-                    "grade": _roster_grade_label(grade_no),
-                    "klass": "",
-                    "kind": "교사",
-                    "name": str(teacher.get("teacher_name") or "").strip(),
-                    "gender": "",
-                    "phone": _excel_phone(str(teacher.get("phone") or ""), full=True),
-                    "address": _roster_teacher_address(teacher),
-                    "role": "보조",
-                    "team": team,
-                }
-            )
+        records.extend(_roster_class_records(class_no, members))
 
     def add_grade(part_no: int, grade_no: int) -> None:
         classes = tree.get(part_no, {}).get(grade_no, {})
@@ -1023,11 +952,9 @@ def _roster_records(
             add_class(part_no, grade_no, head)
             for class_no in subs:
                 add_class(part_no, grade_no, class_no)
-            team = _class_team(classes[head]) if _class_has_lead(classes[head]) else ""
-            add_team_assistants(part_no, grade_no, team)
 
     def add_team(part_no: int, grade_no: int, team: str) -> None:
-        """팀장 반부터 그 팀의 하위 반까지 넣고, 팀 보조를 그 다음에 둔다."""
+        """팀장 반부터 그 팀의 하위 반까지 넣는다."""
         classes = tree.get(part_no, {}).get(grade_no, {})
         for head, subs in _lead_groups(classes):
             if head is None:
@@ -1038,7 +965,6 @@ def _roster_records(
             add_class(part_no, grade_no, head)
             for class_no in subs:
                 add_class(part_no, grade_no, class_no)
-            add_team_assistants(part_no, grade_no, team)
             return
 
     if kind == "class" and part is not None and grade is not None and klass is not None:
@@ -1060,7 +986,7 @@ def _roster_records(
         for grade_no in sorted(tree[part_no]):
             add_grade(part_no, grade_no)
     if loose:
-        records.extend(_roster_class_records(None, None, UNASSIGNED_CLASS, loose))
+        records.extend(_roster_class_records(UNASSIGNED_CLASS, loose))
     return _roster_scope_title("dept"), records
 
 
@@ -1070,14 +996,13 @@ def _roster_xlsx(title: str, records: list[dict], *, year: int) -> bytes:
     sheet.title = "명단"
     last_col = len(_ROSTER_HEADERS)
     sheet.merge_cells(start_row=1, start_column=1, end_row=1, end_column=last_col)
-    heading = sheet.cell(row=1, column=1, value=f"{int(year)}년도 {title} 교사·학생 명단")
+    heading = sheet.cell(row=1, column=1, value=f"{int(year)}년도 {title} 학생 명단")
     heading.font = Font(name=_EXCEL_FONT, size=16, bold=True)
     heading.alignment = Alignment(horizontal="center", vertical="center")
     sheet.row_dimensions[1].height = 24
     header_fill = PatternFill(fill_type="solid", fgColor="4A7FD4")
     header_font = Font(name=_EXCEL_FONT, size=10, bold=True, color="FFFFFF")
     body_font = Font(name=_EXCEL_FONT, size=10)
-    teacher_fill = _EXCEL_TEACHER_FILL
     center = Alignment(horizontal="center", vertical="center")
     thin = Border(
         left=_EXCEL_THIN,
@@ -1093,19 +1018,15 @@ def _roster_xlsx(title: str, records: list[dict], *, year: int) -> bytes:
         cell.border = thin
     for index, record in enumerate(records, start=1):
         values = (
-            index,
-            record["part"],
-            record["grade"],
-            record["klass"],
-            record["kind"],
             record["name"],
+            record["birth_date"],
+            record["level"],
             record["gender"],
-            record["phone"],
+            record["mobile"],
             record.get("address") or "",
-            record["role"],
-            record["team"],
+            record["klass"],
+            record["teacher"],
         )
-        fill = teacher_fill if record["kind"] == "교사" else None
         for col, value in enumerate(values, start=1):
             cell = sheet.cell(row=index + 2, column=col, value=value if value != "" else None)
             cell.font = body_font
@@ -1115,9 +1036,7 @@ def _roster_xlsx(title: str, records: list[dict], *, year: int) -> bytes:
                 else center
             )
             cell.border = thin
-            if fill is not None:
-                cell.fill = fill
-    widths = (8, 12, 10, 10, 8, 14, 8, 16, 40, 10, 12)
+    widths = (14, 12, 10, 8, 16, 40, 10, 16)
     for col, width in enumerate(widths, start=1):
         sheet.column_dimensions[get_column_letter(col)].width = width
     sheet.auto_filter.ref = f"A2:{get_column_letter(last_col)}{max(2, len(records) + 2)}"
@@ -1177,7 +1096,7 @@ def render_roster_clicks(
     assistants: list[dict],
     homerooms: list[dict],
 ) -> None:
-    """조직도 반·팀·학년·부·부서 칸을 누르면 해당 범위 명단 엑셀을 받는다."""
+    """조직도 반·팀·학년·부·부서 칸을 누르면 해당 범위 학생 명단 엑셀을 받는다."""
     files = _cached_roster_files(int(year), rows, homerooms, assistants)
     _ROSTER_CLICK(
         data={"files": files},

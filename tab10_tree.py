@@ -485,7 +485,7 @@ def _org_export_attr(export: str) -> str:
         return ""
     return (
         f' data-org-export="{html.escape(export, quote=True)}"'
-        ' title="클릭하면 교사·학생 명단 엑셀을 받습니다"'
+        ' title="클릭하면 학생 명단 엑셀을 받습니다"'
         ' role="button"'
     )
 
@@ -502,7 +502,7 @@ def _org_node(
     """조직도 한 칸. 자식이 있으면 아래에 선으로 잇는다.
 
     photo_name이 있으면 교사 폴더에서 사진을 찾아 제목 아래에 둔다.
-    export가 있으면 그 범위의 교사·학생 명단을 받을 수 있게 표시한다.
+    export가 있으면 그 범위의 학생 명단을 받을 수 있게 표시한다.
     """
     text = f'<span class="org-label">{html.escape(label)}</span>'
     if photo_name:
