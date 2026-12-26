@@ -1114,7 +1114,11 @@ def _org_leaders_html(staff: list[dict]) -> str:
             chief_name,
         )
     )
-    return f'<div class="org-leaders">{"".join(cards)}</div>'
+    return (
+        f'<div class="org-leaders-box">'
+        f'<div class="org-leaders">{"".join(cards)}</div>'
+        f"</div>"
+    )
 
 
 _ORG_LEADERS = (
@@ -1137,12 +1141,19 @@ _ORG_CHART_CSS = """
     padding: 18px 0 0;
 }
 .org-chart > ul { padding-top: 0; width: max-content; min-width: 100%; }
+.org-leaders-box {
+    display: inline-flex;
+    justify-content: center;
+    padding: 0.7rem 0.9rem;
+    border: 2px solid #4a7fd4;
+    background: #fff;
+    box-sizing: border-box;
+}
 .org-leaders {
     display: flex;
     justify-content: center;
     align-items: stretch;
     gap: 1.6rem;
-    margin: 0 0 1.2rem;
 }
 .org-leader {
     width: 8.6rem;
@@ -1157,21 +1168,6 @@ _ORG_CHART_CSS = """
     margin-top: 0.12rem;
     object-fit: cover;
 }
-.org-chart-body {
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-    gap: 2rem;
-    width: max-content;
-    min-width: 100%;
-}
-.org-chart-body > ul {
-    padding-top: 0;
-    width: max-content;
-}
-.org-chart-body > ul > li { padding-top: 0; }
-.org-chart-body > ul > li::before,
-.org-chart-body > ul > li::after { display: none; }
 .org-chart li {
     position: relative;
     list-style: none;
@@ -1508,7 +1504,7 @@ def _render_org_chart(
     assistants: list[dict],
     homerooms: list[dict],
 ) -> None:
-    """지도·교장·부장 아래에 부서(부·학년·반)와 운영단(유형1·유형2)을 그린다."""
+    """지도·교장·부장을 큰 상자에 두고, 그 상자에서 부서와 운영단으로 선을 잇는다."""
     import organization_download
 
     st.markdown(_ORG_CHART_CSS, unsafe_allow_html=True)
@@ -1568,12 +1564,8 @@ def _render_org_chart(
     )
     dept = _org_node("부서", f"{len(rows)}명", children=dept_nodes or None, export="dept")
     staff_node = _org_node("운영단", f"{len(staff)}명", children=_org_staff_nodes(staff) or None)
-    st.html(
-        '<div class="org-chart">'
-        f"{_org_leaders_html(staff)}"
-        f'<div class="org-chart-body"><ul>{dept}</ul><ul>{staff_node}</ul></div>'
-        "</div>"
-    )
+    root = f"<li>{_org_leaders_html(staff)}<ul>{dept}{staff_node}</ul></li>"
+    st.html(f'<div class="org-chart"><ul>{root}</ul></div>')
     organization_download.render_roster_clicks(
         rows,
         year=year,
