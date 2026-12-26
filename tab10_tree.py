@@ -1068,7 +1068,59 @@ def _staff_is_lead(row: dict) -> bool:
     return type2 == ("부장" if kind == "기섬부" else "팀장")
 
 
-_ORG_PASTORS = (("교장", "오정호 담임목사"), ("지도", "김희정 전도사"))
+def _org_chief(staff: list[dict]) -> dict | None:
+    """운영단에서 부장을 고른다. 기섬부 부장을 앞에 둔다."""
+    chiefs = [
+        row
+        for row in staff
+        if str(row.get("member_type2") or "").strip() == "부장"
+    ]
+    chiefs.sort(
+        key=lambda row: (
+            str(row.get("member_type1") or "").strip() != "기섬부",
+            str(row.get("teacher_name") or ""),
+        )
+    )
+    return chiefs[0] if chiefs else None
+
+
+def _org_leader_card(role: str, display_name: str, photo_name: str) -> str:
+    """조직도 맨 위 지도·교장·부장 칸. 역할, 사진, 이름을 위에서부터 둔다."""
+    photo = _photo_html("teacher", photo_name) if photo_name else ""
+    name = (
+        f'<span class="org-leader-name">{html.escape(display_name)}</span>'
+        if display_name
+        else ""
+    )
+    return (
+        f'<div class="org-leader">'
+        f'<span class="org-leader-role">{html.escape(role)}</span>'
+        f"{photo}{name}</div>"
+    )
+
+
+def _org_leaders_html(staff: list[dict]) -> str:
+    """전도사 자리. 지도, 교장, 부장을 가로로 둔다."""
+    cards = [
+        _org_leader_card(role, f"{name} {title}", name)
+        for role, name, title in _ORG_LEADERS
+    ]
+    chief = _org_chief(staff)
+    chief_name = str((chief or {}).get("teacher_name") or "").strip()
+    cards.append(
+        _org_leader_card(
+            "부장",
+            f"{chief_name} 부장님" if chief_name else "",
+            chief_name,
+        )
+    )
+    return f'<div class="org-leaders">{"".join(cards)}</div>'
+
+
+_ORG_LEADERS = (
+    ("지도", "김희정", "전도사님"),
+    ("교장", "오정호", "담임목사님"),
+)
 _ORG_PASTOR_NAME = "김희정"
 
 _ORG_CHART_CSS = """
@@ -1085,6 +1137,63 @@ _ORG_CHART_CSS = """
     padding: 18px 0 0;
 }
 .org-chart > ul { padding-top: 0; width: max-content; min-width: 100%; }
+.org-leaders {
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+    gap: 1.6rem;
+    margin: 0 0 1.2rem;
+}
+.org-leader {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 8.6rem;
+    border: 2px solid #222;
+    background: #fff;
+    color: #222;
+    box-sizing: border-box;
+}
+.org-leader-role {
+    width: 100%;
+    padding: 0.28rem 0.4rem;
+    border-bottom: 1px solid #222;
+    text-align: center;
+    font-size: 0.92rem;
+    font-weight: 700;
+    line-height: 1.3;
+    box-sizing: border-box;
+}
+.org-leader .org-photo {
+    width: 6.4rem;
+    height: 7.8rem;
+    min-height: 7.8rem;
+    max-height: 7.8rem;
+    margin: 0.45rem 0 0.2rem;
+    object-fit: cover;
+    background: #fff;
+}
+.org-leader-name {
+    padding: 0.15rem 0.4rem 0.45rem;
+    text-align: center;
+    font-size: 0.82rem;
+    line-height: 1.3;
+}
+.org-chart-body {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 2rem;
+    width: max-content;
+    min-width: 100%;
+}
+.org-chart-body > ul {
+    padding-top: 0;
+    width: max-content;
+}
+.org-chart-body > ul > li { padding-top: 0; }
+.org-chart-body > ul > li::before,
+.org-chart-body > ul > li::after { display: none; }
 .org-chart li {
     position: relative;
     list-style: none;
@@ -1421,7 +1530,7 @@ def _render_org_chart(
     assistants: list[dict],
     homerooms: list[dict],
 ) -> None:
-    """전도사 아래 부서(부·학년·반)와 운영단(유형1·유형2)을 도형과 선으로 그린다."""
+    """지도·교장·부장 아래에 부서(부·학년·반)와 운영단(유형1·유형2)을 그린다."""
     import organization_download
 
     st.markdown(_ORG_CHART_CSS, unsafe_allow_html=True)
@@ -1481,14 +1590,12 @@ def _render_org_chart(
     )
     dept = _org_node("부서", f"{len(rows)}명", children=dept_nodes or None, export="dept")
     staff_node = _org_node("운영단", f"{len(staff)}명", children=_org_staff_nodes(staff) or None)
-    root = _org_node(
-        "전도사",
-        _ORG_PASTOR_NAME,
-        css="org-root",
-        children=[dept, staff_node],
-        photo_name=_ORG_PASTOR_NAME,
+    st.html(
+        '<div class="org-chart">'
+        f"{_org_leaders_html(staff)}"
+        f'<div class="org-chart-body"><ul>{dept}</ul><ul>{staff_node}</ul></div>'
+        "</div>"
     )
-    st.html(f'<div class="org-chart"><ul>{root}</ul></div>')
     organization_download.render_roster_clicks(
         rows,
         year=year,
