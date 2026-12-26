@@ -97,7 +97,19 @@ _EXCEL_LEADERS = (
 )
 _EXCEL_FONT = "맑은 고딕"
 _EXCEL_TEACHER_FILL = PatternFill(fill_type="solid", fgColor="FDE9D9")
+_EXCEL_ASSISTANT_FILL = PatternFill(fill_type="solid", fgColor="E2EFDA")
 _EXCEL_MEDIUM = Side(style="medium")
+
+
+def _excel_person_fill(kind: str) -> PatternFill | None:
+    """부서 담임은 살구색, 보조는 옅은 초록색이다."""
+    if kind == "homeroom":
+        return _EXCEL_TEACHER_FILL
+    if kind == "assistant":
+        return _EXCEL_ASSISTANT_FILL
+    return None
+
+
 _EXCEL_THIN = Side(style="thin")
 _EXCEL_NONE = Side(style=None)
 
@@ -149,7 +161,7 @@ def _excel_person(
     kind: str = "teacher",
     suffix: str = "",
 ) -> tuple[str, str, str, str]:
-    """(표시 이름, 전화, 사진 이름, 구분). 부서 담임은 homeroom이다."""
+    """(표시 이름, 전화, 사진 이름, 구분). 부서 담임은 homeroom, 보조는 assistant이다."""
     name = str(row.get("teacher_name") or "").strip() or "(이름 없음)"
     phone = str(row.get("phone") or "").strip()
     shown = f"{name} {suffix}".strip() if suffix else name
@@ -214,12 +226,13 @@ def _excel_column_people(
         if not name or name in seen:
             return
         seen.add(name)
-        suffix = "보조" if str(row.get("member_type2") or "").strip() == "보조" else ""
+        is_assistant = str(row.get("member_type2") or "").strip() == "보조"
+        suffix = "보조" if is_assistant else ""
         people.append(
             _excel_person(
                 row,
                 _excel_class_number(klass),
-                kind="homeroom",
+                kind="assistant" if is_assistant else "homeroom",
                 suffix=suffix,
             )
         )
@@ -474,7 +487,7 @@ def _org_board_xlsx(
     """조직도 데이터 양식. 위는 이름과 전화번호, 사진은 켠 종류만 넣는다.
 
     students면 각 반 선생님 아래에 순번, 학생 이름, 연락처(mobile)를 붙인다.
-    부서 선생님 칸은 이름과 연락처에 살구색 바탕을 칠해 학생과 구분한다.
+    부서 담임 칸은 살구색, 보조 칸은 옅은 초록색 바탕을 칠해 학생과 구분한다.
     """
     book = Workbook()
     sheet = book.active
@@ -644,7 +657,7 @@ def _org_board_xlsx(
                 continue
             top, bottom = card_edges(index, len(people))
             label, phone, _photo, kind = people[index]
-            fill = _EXCEL_TEACHER_FILL if kind == "homeroom" else None
+            fill = _excel_person_fill(kind)
             paint(name_row, place, label, font_name, "m", "m", top, "", fill=fill)
             paint(phone_row, place, _excel_phone(phone), font_phone, "m", "m", "", bottom, fill=fill)
 
@@ -676,7 +689,7 @@ def _org_board_xlsx(
                     continue
                 top, bottom = card_edges(index, len(people))
                 label, _phone, photo_name, photo_kind = people[index]
-                fill = _EXCEL_TEACHER_FILL if photo_kind == "homeroom" else None
+                fill = _excel_person_fill(photo_kind)
                 paint(photo_row, place, "", font_name, "m", "m", top, "", fill=fill)
                 paint(name_row, place, label, font_name, "m", "m", "", bottom, fill=fill)
                 show_photo = student_photos if photo_kind == "student" else teacher_photos
