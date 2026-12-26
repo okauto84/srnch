@@ -147,11 +147,13 @@ def _excel_person(
     number: int | None = None,
     *,
     kind: str = "teacher",
+    suffix: str = "",
 ) -> tuple[str, str, str, str]:
     """(표시 이름, 전화, 사진 이름, 구분). 부서 담임은 homeroom이다."""
     name = str(row.get("teacher_name") or "").strip() or "(이름 없음)"
     phone = str(row.get("phone") or "").strip()
-    label = f"{number} {name}" if number else name
+    shown = f"{name} {suffix}".strip() if suffix else name
+    label = f"{number} {shown}" if number else shown
     return label, phone, name, kind
 
 
@@ -199,9 +201,9 @@ def _excel_column_people(
     *,
     with_students: bool = False,
 ) -> list[tuple[str, str, str, str]]:
-    """팀장 반부터 각 담임 이름 왼쪽에 그 반(class) 번호를 붙인다.
+    """팀장 반부터 각 담임·보조 이름 왼쪽에 그 반(class) 번호를 붙인다.
 
-    보조는 번호 없이 그 반 뒤에 둔다.
+    보조는 이름 오른쪽에 '보조'를 붙이고 그 반 뒤에 둔다.
     with_students면 그 반 선생님 바로 아래에 학생을 1번부터 둔다.
     """
     people: list[tuple[str, str, str, str]] = []
@@ -212,7 +214,15 @@ def _excel_column_people(
         if not name or name in seen:
             return
         seen.add(name)
-        people.append(_excel_person(row, _excel_class_number(klass), kind="homeroom"))
+        suffix = "보조" if str(row.get("member_type2") or "").strip() == "보조" else ""
+        people.append(
+            _excel_person(
+                row,
+                _excel_class_number(klass),
+                kind="homeroom",
+                suffix=suffix,
+            )
+        )
 
     for klass, item in class_lists:
         if isinstance(item, _ClassRows):
@@ -234,7 +244,7 @@ def _excel_column_people(
         for row in regular:
             add(row, klass)
         for row in helpers:
-            add(row, None)
+            add(row, klass)
         for student_number, member in enumerate(students, start=1):
             people.append(_excel_student(member, student_number))
     for row in extra or []:
