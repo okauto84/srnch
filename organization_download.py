@@ -186,33 +186,35 @@ def _excel_staff_people(rows: list[dict], lead_slots: int) -> list[tuple[str, st
     return people
 
 
+def _excel_class_number(klass: int | None) -> int | None:
+    """담임 이름 왼쪽에 붙일 반 번호. 미배정은 번호를 붙이지 않는다."""
+    if klass is None or klass == UNASSIGNED_CLASS:
+        return None
+    return klass
+
+
 def _excel_column_people(
-    class_lists: list,
+    class_lists: list[tuple[int, list[dict]]],
     extra: list[dict] | None = None,
     *,
     with_students: bool = False,
 ) -> list[tuple[str, str, str, str]]:
-    """팀장 반부터 담임 번호를 붙이고, 보조는 번호 없이 그 반 뒤에 둔다.
+    """팀장 반부터 각 담임 이름 왼쪽에 그 반(class) 번호를 붙인다.
 
+    보조는 번호 없이 그 반 뒤에 둔다.
     with_students면 그 반 선생님 바로 아래에 학생을 1번부터 둔다.
     """
     people: list[tuple[str, str, str, str]] = []
     seen: set[str] = set()
-    number = 0
 
-    def add(row: dict, numbered: bool) -> None:
-        nonlocal number
+    def add(row: dict, klass: int | None) -> None:
         name = str(row.get("teacher_name") or "").strip()
         if not name or name in seen:
             return
         seen.add(name)
-        if numbered:
-            number += 1
-            people.append(_excel_person(row, number, kind="homeroom"))
-        else:
-            people.append(_excel_person(row, kind="homeroom"))
+        people.append(_excel_person(row, _excel_class_number(klass), kind="homeroom"))
 
-    for item in class_lists:
+    for klass, item in class_lists:
         if isinstance(item, _ClassRows):
             teacher_rows = item.teachers
             students = list(item) if with_students else []
@@ -230,13 +232,13 @@ def _excel_column_people(
         )
         helpers.sort(key=lambda row: str(row.get("teacher_name") or ""))
         for row in regular:
-            add(row, True)
+            add(row, klass)
         for row in helpers:
-            add(row, False)
+            add(row, None)
         for student_number, member in enumerate(students, start=1):
             people.append(_excel_student(member, student_number))
     for row in extra or []:
-        add(row, False)
+        add(row, None)
     return people
 
 
@@ -257,7 +259,7 @@ def _excel_homeroom_columns(
                 columns.append(
                     (
                         _class_name(klass),
-                        _excel_column_people([classes[klass]], with_students=with_students),
+                        _excel_column_people([(klass, classes[klass])], with_students=with_students),
                     )
                 )
             continue
@@ -282,7 +284,7 @@ def _excel_homeroom_columns(
             (
                 title,
                 _excel_column_people(
-                    [classes[klass] for klass in klasses],
+                    [(klass, classes[klass]) for klass in klasses],
                     extra,
                     with_students=with_students,
                 ),
