@@ -6,7 +6,7 @@ import re
 from datetime import date
 
 import streamlit as st
-from tab11_student import _db_client
+from tab11_student import _db_client, _render_chat
 
 _LEGACY_GROUP_RE = re.compile(r"^(\d+)-(\d+)-(\d+)$")
 # 1980-03-05, 1980.3.5, 1980/03/05, 19800305
@@ -46,6 +46,37 @@ COLUMN_WIDTHS = {
     "연락처": 140,
     "주소": 280,
 }
+PRE_PROMPT = """# 역할
+저는 어린이를 교육하는 교사로써, 담임과 운영단 선생님 명단을 보고 한국어로 답변하는 선생님.
+
+# 답변 규칙
+- 모든 대화와 후속 질문에서 항상 아래 members 배열을 참고한다.
+- members는 선택한 기준 연도의 담임과 운영단 전체 명단이다. 화면의 부·유형1 필터와 상관없이 전체가 들어 있다.
+- 인원과 무관한 설명에만 너의 지식을 보탠다. 사람, 인원, 연락처, 소속, 생년월일, 주소는 members에 있는 사실만 말한다.
+- 현재 데이터 기준으로 친절하게 답변한다.
+- members에 없는 사실은 "데이터에 없습니다"라고 답한다.
+- 인원과 조건 검색은 members의 모든 행을 직접 세고 비교한다. 일부만 보고 추측하지 않는다.
+- 한 사람이 여러 역할을 맡으면 행이 여러 개다. 사람 수를 물으면 teacher_name 기준으로 한 번만 센다.
+- 선생님을 지칭할 때 학년·반이 있는 담임은 `이름(부-학년-반)` 형식으로 쓴다. 예: 김하나(2-1-13)
+- 그 밖에는 `이름(유형1-유형2)` 형식으로 쓰고, 유형2가 없으면 `이름(유형1)`로 쓴다. 예: 김하나(행정팀-총무)
+- 여러 명이면 그 형식으로 나열한다.
+- 오늘 날짜는 TODAY_PLACEHOLDER이다. 나이는 따로 말이 없으면 오늘 기준 만 나이로 계산한다.
+
+# 필드
+- 값이 없으면 빈 문자열이다.
+- year: 기준 연도
+- part, grade, class: 부, 학년, 반 숫자. 예: 2, 2, 11
+- teacher_name: 선생님 이름
+- member_type1: 유형1. 담임, 기섬부, 행정팀, 찬양팀, 새친구팀, 사랑팀, 예배지원팀, 공과팀
+- member_type2: 유형2. 팀장, 보조, 총무 같은 역할
+- member_type3: 유형3. 담임이 속한 팀 이름. 예: 2-1-A
+- birth_date: 생년월일. YYYY-MM-DD
+- phone: 연락처
+- address: 주소
+
+# members
+{members}
+"""
 
 
 def _secret(name: str) -> str:
@@ -768,6 +799,68 @@ def render() -> None:
     st.markdown(
         """
         <style>
+        [data-testid="stBottom"] {
+            position: fixed !important;
+            left: 0 !important;
+            right: 0 !important;
+            bottom: 0 !important;
+            width: 100% !important;
+            z-index: 1000;
+            background: var(--background-color);
+            padding-bottom: env(safe-area-inset-bottom);
+        }
+        [data-testid="stChatInput"] textarea {
+            min-height: 2rem !important;
+            height: 2rem !important;
+            padding-top: 0.25rem;
+            padding-bottom: 0.25rem;
+            line-height: 1.3;
+        }
+        [data-testid="stChatInput"],
+        [data-testid="stBottomBlockContainer"] {
+            padding-top: 0.15rem;
+            padding-bottom: 0.15rem;
+        }
+        .block-container {
+            padding-bottom: 4.5rem;
+        }
+        [data-testid="stChatMessage"]:has(.member-answer) {
+            margin-left: 1.15rem;
+        }
+        [data-testid="stChatMessage"]:has(.member-answer) [data-testid="stMarkdown"]:has(.member-answer) {
+            display: none;
+        }
+        .member-chat-wait {
+            position: fixed;
+            left: 50%;
+            bottom: calc(3.5rem + env(safe-area-inset-bottom));
+            transform: translateX(-50%);
+            z-index: 1001;
+            display: flex;
+            align-items: center;
+            gap: 0.55rem;
+            max-width: calc(100% - 2rem);
+            padding: 0.5rem 0.95rem;
+            border-radius: 999px;
+            background: var(--secondary-background-color);
+            color: var(--text-color);
+            border: 1px solid rgba(128, 128, 128, 0.35);
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+            font-size: 0.95rem;
+            line-height: 1.3;
+        }
+        .member-chat-wait-spin {
+            width: 0.95rem;
+            height: 0.95rem;
+            flex: 0 0 auto;
+            border: 2px solid rgba(128, 128, 128, 0.35);
+            border-top-color: currentColor;
+            border-radius: 50%;
+            animation: member-chat-spin 0.8s linear infinite;
+        }
+        @keyframes member-chat-spin {
+            to { transform: rotate(360deg); }
+        }
         .tree-section {
             margin: 0.15rem 0 0.2rem;
             padding: 0.22rem 0 0;
@@ -1082,3 +1175,14 @@ def render() -> None:
         st.success("저장했습니다.")
     if st.session_state.pop("teacher_deleted_msg", False):
         st.success("삭제했습니다.")
+
+    # 화면 필터와 상관없이 기준 연도 전체 명단으로 답한다.
+    if fetched is not None:
+        _render_chat(
+            fetched,
+            messages_key="teacher_messages",
+            error_key="teacher_chat_error",
+            pre_prompt=PRE_PROMPT.replace("TODAY_PLACEHOLDER", _today()),
+            reference_note="아래 members(담임·운영단 선생님 명단)만 참고해서 답하라.",
+            placeholder="(ChatGPT) 선생님 정보에 대해 질문하세요.",
+        )
