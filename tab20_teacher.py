@@ -9,6 +9,10 @@ import streamlit as st
 from tab11_student import _db_client
 
 _LEGACY_GROUP_RE = re.compile(r"^(\d+)-(\d+)-(\d+)$")
+# 1980-03-05, 1980.3.5, 1980/03/05, 19800305
+_BIRTH_DATE_RE = re.compile(r"^([0-9]{4})([-./])([0-9]{1,2})\2([0-9]{1,2})$")
+_BIRTH_DATE_COMPACT_RE = re.compile(r"^([0-9]{4})([0-9]{2})([0-9]{2})$")
+_BIRTH_DATE_ERROR = "생년월일은 1980-03-05 또는 19800305 형식으로 입력하세요."
 YEAR_OPTIONS = (2026, 2027)
 DEFAULT_YEAR = 2027
 TEACHER_TYPE_OPTIONS = ("담임", "기섬부", "행정팀", "찬양팀", "새친구팀", "사랑팀", "예배지원팀", "공과팀")
@@ -23,6 +27,7 @@ GRID_COLUMNS = (
     ("member_type1", "유형1"),
     ("member_type2", "유형2"),
     ("member_type3", "유형3"),
+    ("birth_date", "생년월일"),
     ("phone", "연락처"),
     ("address", "주소"),
 )
@@ -37,6 +42,7 @@ COLUMN_WIDTHS = {
     "유형1": 80,
     "유형2": 100,
     "유형3": 100,
+    "생년월일": 110,
     "연락처": 140,
     "주소": 280,
 }
@@ -209,6 +215,28 @@ def _optional_text(value: object) -> str | None:
     return text or None
 
 
+def _optional_birth_date(value: object) -> str | None:
+    """생년월일은 비워 둘 수 있다. 값이 있으면 YYYY-MM-DD로 맞춘다."""
+    text = str(value if value is not None else "").strip()
+    if not text:
+        return None
+    match = _BIRTH_DATE_RE.fullmatch(text)
+    if match:
+        year, _sep, month, day = match.groups()
+    else:
+        match = _BIRTH_DATE_COMPACT_RE.fullmatch(text)
+        if not match:
+            raise ValueError(_BIRTH_DATE_ERROR)
+        year, month, day = match.groups()
+    try:
+        parsed = date(int(year), int(month), int(day))
+    except ValueError as exc:
+        raise ValueError(f"없는 날짜입니다: {text}") from exc
+    if parsed.year < 1900 or parsed > date.today():
+        raise ValueError("생년월일은 1900년부터 오늘까지의 날짜로 입력하세요.")
+    return parsed.isoformat()
+
+
 def _teacher_payload(
     year: int,
     part: object,
@@ -220,12 +248,14 @@ def _teacher_payload(
     member_type1: str,
     member_type2: str,
     member_type3: str,
+    birth_date: object = None,
 ) -> dict:
     key = _make_teacher_key(year, teacher_name, part, member_type1)
     return {
         **key,
         "grade": _optional_org_int(grade),
         "class": _optional_org_int(klass),
+        "birth_date": _optional_birth_date(birth_date),
         "phone": phone or None,
         "address": address or None,
         "member_type2": _optional_text(member_type2),
@@ -244,8 +274,9 @@ def _save_teacher(
     member_type1: str,
     member_type2: str,
     member_type3: str,
+    birth_date: object = None,
 ) -> None:
-    """연도, 부, 학년, 반, 이름, 연락처, 유형1~3, 주소를 srnch_teacher에 새로 저장한다."""
+    """연도, 부, 학년, 반, 이름, 생년월일, 연락처, 유형1~3, 주소를 srnch_teacher에 새로 저장한다."""
     today = _today()
     payload = _teacher_payload(
         year,
@@ -258,6 +289,7 @@ def _save_teacher(
         member_type1,
         member_type2,
         member_type3,
+        birth_date,
     )
     payload["create_at"] = today
     payload["update_at"] = today
@@ -276,6 +308,7 @@ def _update_teacher(
     member_type1: str,
     member_type2: str,
     member_type3: str,
+    birth_date: object = None,
 ) -> None:
     """선택한 행만, 기본 키 네 값으로 고친다. 키 자체는 바꾸지 않는다."""
     old_key = _as_teacher_key(edit_key)
@@ -285,6 +318,7 @@ def _update_teacher(
     payload = {
         "grade": _optional_org_int(grade),
         "class": _optional_org_int(klass),
+        "birth_date": _optional_birth_date(birth_date),
         "phone": phone or None,
         "address": address or None,
         "member_type2": _optional_text(member_type2),
@@ -314,7 +348,7 @@ def _fetch_teachers(year: int, _version: int) -> list[dict]:
     response = (
         _client()
         .table("srnch_teacher")
-        .select("year,part,grade,class,teacher_name,member_type1,member_type2,member_type3,phone,address")
+        .select("year,part,grade,class,teacher_name,member_type1,member_type2,member_type3,birth_date,phone,address")
         .eq("year", year)
         .order("part")
         .order("grade")
@@ -323,101 +357,6 @@ def _fetch_teachers(year: int, _version: int) -> list[dict]:
         .execute()
     )
     return response.data or []
-
-
-def _copy_teachers_to_next_year(source_year: int) -> tuple[int, int, int]:
-    """선택 연도 담임 전체를 내년(year+1)으로 복사한다.
-
-    Returns:
-        (복사 건수, 이미 있어 건너뛴 건수, 대상 연도)
-    """
-    target_year = int(source_year) + 1
-    client = _client()
-    source_rows = (
-        client.table("srnch_teacher")
-        .select("part,grade,class,teacher_name,member_type1,member_type2,member_type3,phone,address")
-        .eq("year", source_year)
-        .execute()
-    ).data or []
-    if not source_rows:
-        raise LookupError(f"{source_year}년 담임 정보가 없습니다.")
-
-    existing_rows = (
-        client.table("srnch_teacher")
-        .select("teacher_name,part,member_type1")
-        .eq("year", target_year)
-        .execute()
-    ).data or []
-    existing_keys = {
-        (
-            str(row.get("teacher_name") or "").strip(),
-            _parse_positive_int(row.get("part")),
-            str(row.get("member_type1") or "").strip(),
-        )
-        for row in existing_rows
-    }
-
-    today = _today()
-    payloads: list[dict] = []
-    skipped = 0
-    for row in source_rows:
-        name = str(row.get("teacher_name") or "").strip()
-        if not name:
-            skipped += 1
-            continue
-        type1 = str(row.get("member_type1") or "").strip()
-        try:
-            part = _require_part(row.get("part"))
-            grade = _optional_org_int(row.get("grade"))
-            klass = _optional_org_int(row.get("class"))
-        except ValueError:
-            skipped += 1
-            continue
-        if not type1 or (name, part, type1) in existing_keys:
-            skipped += 1
-            continue
-        payloads.append(
-            {
-                "year": target_year,
-                "teacher_name": name,
-                "part": part,
-                "grade": grade,
-                "class": klass,
-                "phone": row.get("phone"),
-                "address": row.get("address"),
-                "member_type1": type1,
-                "member_type2": row.get("member_type2"),
-                "member_type3": row.get("member_type3"),
-                "create_at": today,
-                "update_at": today,
-            }
-        )
-
-    if payloads:
-        client.table("srnch_teacher").insert(payloads).execute()
-    return len(payloads), skipped, target_year
-
-
-def _handle_copy_next_year(source_year: int) -> bool:
-    """내년도 복사 후 목록을 새로고침한다."""
-    try:
-        copied, skipped, target_year = _copy_teachers_to_next_year(int(source_year))
-    except Exception as exc:  # noqa: BLE001
-        _alert(f"내년도 복사에 실패했습니다: {exc}")
-        return False
-
-    if copied == 0 and skipped == 0:
-        _alert(f"{source_year}년 담임 정보가 없습니다.")
-        return False
-
-    st.session_state["teacher_copied_msg"] = {
-        "source_year": int(source_year),
-        "target_year": target_year,
-        "copied": copied,
-        "skipped": skipped,
-    }
-    _refresh_teacher_list(target_year)
-    return True
 
 
 def _to_display_rows(rows: list[dict]) -> list[dict]:
@@ -468,6 +407,7 @@ def _handle_save(
     member_type1: str,
     member_type2: str,
     member_type3: str,
+    birth_date_text: str = "",
 ) -> int | None:
     phone_text = phone_text.strip()
     address_text = address_text.strip()
@@ -482,6 +422,11 @@ def _handle_save(
     if parsed is None:
         return None
     year, part, grade, klass, name_text, member_type1 = parsed
+    try:
+        birth_date = _optional_birth_date(birth_date_text)
+    except ValueError as exc:
+        _alert(str(exc))
+        return None
     new_key = _make_teacher_key(year, name_text, part, member_type1)
 
     edit_raw = st.session_state.get("teacher_edit_key")
@@ -503,6 +448,7 @@ def _handle_save(
                 new_key["member_type1"],
                 member_type2,
                 member_type3,
+                birth_date,
             )
         else:
             if _teacher_exists(new_key):
@@ -522,12 +468,15 @@ def _handle_save(
                 new_key["member_type1"],
                 member_type2,
                 member_type3,
+                birth_date,
             )
     except Exception as exc:  # noqa: BLE001
         _alert(f"저장하지 못했습니다: {exc}")
         return None
 
     _remember_saved(new_key)
+    # 19800305처럼 입력한 값을 저장된 형식(1980-03-05)으로 보여 준다.
+    st.session_state["teacher_pending_birth_date"] = birth_date or ""
     return new_key["year"]
 
 
@@ -537,6 +486,7 @@ _INPUT_KEYS = (
     "teacher_input_grade",
     "teacher_input_class",
     "teacher_input_name",
+    "teacher_input_birth_date",
     "teacher_input_phone",
     "teacher_input_type2",
     "teacher_input_type3",
@@ -552,13 +502,14 @@ def _clear_form() -> None:
     st.session_state.pop("teacher_edit_key", None)
     st.session_state.pop("teacher_loaded_sig", None)
     st.session_state.pop("teacher_pending_fill", None)
+    st.session_state.pop("teacher_pending_birth_date", None)
     st.session_state["teacher_grid_generation"] = (
         int(st.session_state.get("teacher_grid_generation", 0)) + 1
     )
 
 
 def _list_year_options() -> list[int]:
-    """기본 연도 + 내년도 복사로 생긴 연도를 선택지에 포함한다."""
+    """기본 연도 + 저장·삭제로 추가된 연도를 선택지에 포함한다."""
     options = list(YEAR_OPTIONS)
     extra = st.session_state.get("teacher_extra_years") or []
     for year in extra:
@@ -712,6 +663,10 @@ def _apply_form_overrides() -> None:
         _clear_form()
         return
 
+    saved_birth_date = st.session_state.pop("teacher_pending_birth_date", None)
+    if saved_birth_date is not None:
+        st.session_state["teacher_input_birth_date"] = saved_birth_date
+
     fill = st.session_state.pop("teacher_pending_fill", None)
     if not fill:
         return
@@ -720,6 +675,7 @@ def _apply_form_overrides() -> None:
     st.session_state["teacher_input_grade"] = fill["grade"]
     st.session_state["teacher_input_class"] = fill["class"]
     st.session_state["teacher_input_name"] = fill["name"]
+    st.session_state["teacher_input_birth_date"] = fill.get("birth_date", "")
     st.session_state["teacher_input_phone"] = fill["phone"]
     st.session_state["teacher_input_type"] = fill["member_type1"]
     st.session_state["teacher_input_type2"] = fill["member_type2"]
@@ -761,6 +717,7 @@ def _queue_selected_row(rows: list[dict], selected: list[int]) -> None:
         "grade": "" if grade is None else str(grade),
         "class": "" if klass is None else str(klass),
         "name": name,
+        "birth_date": "" if row.get("birth_date") is None else str(row.get("birth_date")),
         "phone": "" if row.get("phone") is None else str(row.get("phone")),
         "member_type1": (
             str(row.get("member_type1")).strip()
@@ -797,7 +754,7 @@ def render() -> None:
             DEFAULT_YEAR if DEFAULT_YEAR in year_options else year_options[0]
         )
 
-    year_col, copy_col, _ = st.columns([1, 1.2, 3.8], vertical_alignment="bottom")
+    year_col, _ = st.columns([1, 5], vertical_alignment="bottom")
     with year_col:
         selected_year = st.selectbox(
             "기준 연도",
@@ -807,34 +764,6 @@ def render() -> None:
             accept_new_options=False,
             filter_mode=None,
         )
-    with copy_col:
-        copy_clicked = st.button(
-            "내년도 복사",
-            use_container_width=True,
-            key="teacher_copy_next_year_btn",
-            disabled=True,
-        )
-
-    if copy_clicked:
-        if _handle_copy_next_year(int(selected_year)):
-            st.rerun()
-
-    copied_msg = st.session_state.pop("teacher_copied_msg", None)
-    if copied_msg:
-        copied = int(copied_msg["copied"])
-        skipped = int(copied_msg["skipped"])
-        source_year = int(copied_msg["source_year"])
-        target_year = int(copied_msg["target_year"])
-        if copied > 0:
-            msg = f"{source_year}년 → {target_year}년으로 {copied}건 복사했습니다."
-            if skipped:
-                msg += f" (이미 있어 건너뜀 {skipped}건)"
-            st.success(msg)
-        else:
-            st.info(
-                f"{target_year}년에 이미 같은 담임이 있어 새로 복사한 건이 없습니다."
-                f" (건너뜀 {skipped}건)"
-            )
 
     st.markdown(
         """
@@ -1102,9 +1031,15 @@ def render() -> None:
     with col_type3:
         member_type3 = st.text_input("유형3", key="teacher_input_type3")
 
-    col_address, col_save, col_delete = st.columns(
-        [4.2, 0.7, 0.7], vertical_alignment="bottom"
+    col_birth_date, col_address, col_save, col_delete = st.columns(
+        [1.0, 3.2, 0.7, 0.7], vertical_alignment="bottom"
     )
+    with col_birth_date:
+        birth_date_text = st.text_input(
+            "생년월일",
+            key="teacher_input_birth_date",
+            placeholder="YYYY-MM-DD",
+        )
     with col_address:
         address_text = st.text_input("주소", key="teacher_input_address")
     with col_save:
@@ -1124,6 +1059,7 @@ def render() -> None:
             member_type1,
             member_type2,
             member_type3,
+            birth_date_text,
         )
         if saved is not None:
             st.session_state["teacher_saved_msg"] = True
