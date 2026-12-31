@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import re
 from datetime import date
+from io import BytesIO
 
 import streamlit as st
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 from tab11_student import _db_client, _render_chat
 
 _LEGACY_GROUP_RE = re.compile(r"^(\d+)-(\d+)-(\d+)$")
@@ -19,6 +23,7 @@ TEACHER_TYPE_OPTIONS = ("담임", "기섬부", "행정팀", "찬양팀", "새친
 GRID_TYPE_OPTIONS = ("전체", *TEACHER_TYPE_OPTIONS)
 GRID_PART_ALL = "전체"
 GRID_COLUMNS = (
+    ("id", "id"),
     ("year", "연도"),
     ("part", "부"),
     ("grade", "학년"),
@@ -34,6 +39,7 @@ GRID_COLUMNS = (
 VISIBLE_ROWS = 6
 GRID_ROW_HEIGHT = 35
 COLUMN_WIDTHS = {
+    "id": 70,
     "연도": 80,
     "부": 56,
     "학년": 56,
@@ -46,6 +52,10 @@ COLUMN_WIDTHS = {
     "연락처": 140,
     "주소": 280,
 }
+_XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+_EXCEL_FONT = "맑은 고딕"
+_EXCEL_HEADER_FILL = PatternFill(fill_type="solid", fgColor="D9D9D9")
+_EXCEL_THIN = Side(style="thin", color="B0B0B0")
 PRE_PROMPT = """# 역할
 저는 어린이를 교육하는 교사로써, 담임과 운영단 선생님 명단을 보고 한국어로 답변하는 선생님.
 
@@ -379,7 +389,7 @@ def _fetch_teachers(year: int, _version: int) -> list[dict]:
     response = (
         _client()
         .table("srnch_teacher")
-        .select("year,part,grade,class,teacher_name,member_type1,member_type2,member_type3,birth_date,phone,address")
+        .select("id,year,part,grade,class,teacher_name,member_type1,member_type2,member_type3,birth_date,phone,address")
         .eq("year", year)
         .order("part")
         .order("grade")
@@ -399,6 +409,60 @@ def _to_display_rows(rows: list[dict]) -> list[dict]:
             item[label] = "" if value is None else str(value)
         display.append(item)
     return display
+
+
+def _teacher_excel_file_name(year: int, part_filter: str, type_filter: str) -> str:
+    """화면 필터를 파일 이름에 남겨, 받은 엑셀이 어떤 목록인지 알 수 있게 한다."""
+    parts = [f"담임정보_{int(year)}"]
+    if part_filter != GRID_PART_ALL:
+        parts.append(f"{part_filter}부")
+    if type_filter != "전체":
+        parts.append(str(type_filter))
+    return "_".join(parts) + ".xlsx"
+
+
+def _teacher_xlsx(rows: list[dict]) -> bytes:
+    """테이블에 넘기는 표시 행·열 순서 그대로 엑셀을 만든다."""
+    display = _to_display_rows(rows)
+    labels = [label for _key, label in GRID_COLUMNS]
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "데이터"
+    header_font = Font(name=_EXCEL_FONT, size=10, bold=True)
+    body_font = Font(name=_EXCEL_FONT, size=10)
+    center = Alignment(horizontal="center", vertical="center")
+    left = Alignment(horizontal="left", vertical="center")
+    border = Border(
+        left=_EXCEL_THIN,
+        right=_EXCEL_THIN,
+        top=_EXCEL_THIN,
+        bottom=_EXCEL_THIN,
+    )
+    for col, label in enumerate(labels, start=1):
+        cell = sheet.cell(row=1, column=col, value=label)
+        cell.font = header_font
+        cell.fill = _EXCEL_HEADER_FILL
+        cell.alignment = center
+        cell.border = border
+    for index, item in enumerate(display, start=2):
+        for col, label in enumerate(labels, start=1):
+            value = item[label]
+            cell = sheet.cell(row=index, column=col, value=value if value != "" else None)
+            cell.font = body_font
+            cell.alignment = left if label == "주소" else center
+            cell.border = border
+            cell.number_format = "@"
+    for col, label in enumerate(labels, start=1):
+        sheet.column_dimensions[get_column_letter(col)].width = max(
+            8, round(COLUMN_WIDTHS[label] / 8)
+        )
+    last_row = max(1, len(display) + 1)
+    sheet.auto_filter.ref = f"A1:{get_column_letter(len(labels))}{last_row}"
+    sheet.freeze_panes = "A2"
+    sheet.row_dimensions[1].height = 20
+    buffer = BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
 
 
 def _alert(message: str) -> None:
@@ -894,6 +958,7 @@ def render() -> None:
             font-size: 1rem;
             font-weight: 700;
             line-height: 1.2;
+            white-space: nowrap !important;
         }
         .data-type-label {
             margin: 0 !important;
@@ -934,6 +999,46 @@ def render() -> None:
             flex: 0 0 auto !important;
             width: auto !important;
         }
+        [data-testid="stColumn"]:has(.data-filter-label) {
+            flex: 0 0 auto !important;
+            width: auto !important;
+            min-width: 2.8rem !important;
+        }
+        [data-testid="stColumn"]:has(.data-excel-download) {
+            flex: 0 0 auto !important;
+            width: auto !important;
+            min-width: 3.4rem !important;
+        }
+        [data-testid="stColumn"]:has(.data-excel-download) [data-testid="stVerticalBlock"] {
+            gap: 0 !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.data-filter-label) [data-testid="stDownloadButton"] {
+            display: flex !important;
+            align-items: center !important;
+            height: auto !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.data-filter-label) [data-testid="stDownloadButton"] button {
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            height: 1.55rem !important;
+            min-height: 1.55rem !important;
+            max-height: 1.55rem !important;
+            padding: 0 0.45rem !important;
+            border-radius: 4px;
+            line-height: 1 !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.data-filter-label) [data-testid="stDownloadButton"] button p,
+        [data-testid="stHorizontalBlock"]:has(.data-filter-label) [data-testid="stDownloadButton"] p {
+            margin: 0 !important;
+            padding: 0 !important;
+            font-size: 0.78rem !important;
+            font-weight: 700;
+            line-height: 1 !important;
+        }
         [data-testid="stColumn"]:has(.data-part-filter) [data-testid="stVerticalBlock"],
         [data-testid="stColumn"]:has(.data-type-filter) [data-testid="stVerticalBlock"] {
             gap: 0 !important;
@@ -973,6 +1078,20 @@ def render() -> None:
                 min-width: 6.4rem !important;
                 max-width: 6.4rem !important;
             }
+            [data-testid="stHorizontalBlock"]:has(.data-filter-label) > [data-testid="stColumn"]:has(.data-filter-label) {
+                flex: 0 0 auto !important;
+                flex-shrink: 0 !important;
+                width: auto !important;
+                min-width: max-content !important;
+                max-width: none !important;
+            }
+            [data-testid="stHorizontalBlock"]:has(.data-filter-label) > [data-testid="stColumn"]:has(.data-excel-download) {
+                flex: 0 0 auto !important;
+                flex-shrink: 0 !important;
+                width: auto !important;
+                min-width: 3.2rem !important;
+                max-width: none !important;
+            }
             [data-testid="stHorizontalBlock"]:has(.data-filter-label) > [data-testid="stColumn"]:last-child {
                 display: none !important;
             }
@@ -991,8 +1110,8 @@ def render() -> None:
     if st.session_state.get("teacher_grid_part") not in part_options:
         st.session_state["teacher_grid_part"] = GRID_PART_ALL
 
-    title_col, part_label_col, part_col, type_label_col, type_col, _ = st.columns(
-        [0.7, 0.28, 0.65, 0.45, 0.7, 4.05],
+    title_col, excel_col, part_label_col, part_col, type_label_col, type_col, _ = st.columns(
+        [0.7, 0.5, 0.28, 0.65, 0.45, 0.7, 3.5],
         vertical_alignment="center",
     )
     with title_col:
@@ -1039,6 +1158,20 @@ def render() -> None:
                 for row in rows
                 if str(row.get("member_type1") or "").strip() == type_filter
             ]
+
+    with excel_col:
+        st.markdown('<span class="data-excel-download"></span>', unsafe_allow_html=True)
+        can_download = bool(rows)
+        st.download_button(
+            "엑셀",
+            data=_teacher_xlsx(rows) if can_download else b"",
+            file_name=_teacher_excel_file_name(int(selected_year), part_filter, type_filter),
+            mime=_XLSX_MIME,
+            key="teacher_excel_download",
+            disabled=not can_download,
+            help="테이블에 보이는 순서대로 엑셀을 받습니다.",
+            width="content",
+        )
 
     if rows is not None and not rows:
         if part_filter == GRID_PART_ALL and type_filter == "전체":
