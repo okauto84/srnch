@@ -1004,13 +1004,19 @@ def render() -> None:
             width: auto !important;
             min-width: 2.8rem !important;
         }
-        [data-testid="stColumn"]:has(.data-excel-download) {
+        [data-testid="stColumn"]:has(.st-key-teacher_excel_download) {
             flex: 0 0 auto !important;
             width: auto !important;
             min-width: 3.4rem !important;
         }
-        [data-testid="stColumn"]:has(.data-excel-download) [data-testid="stVerticalBlock"] {
+        [data-testid="stColumn"]:has(.st-key-teacher_excel_download) [data-testid="stVerticalBlock"] {
             gap: 0 !important;
+            justify-content: center !important;
+        }
+        [data-testid="stColumn"]:has(.st-key-teacher_excel_download) [data-testid="stElementContainer"],
+        [data-testid="stColumn"]:has(.data-filter-label) [data-testid="stElementContainer"] {
+            margin: 0 !important;
+            padding: 0 !important;
         }
         [data-testid="stHorizontalBlock"]:has(.data-filter-label) [data-testid="stDownloadButton"] {
             display: flex !important;
@@ -1085,7 +1091,7 @@ def render() -> None:
                 min-width: max-content !important;
                 max-width: none !important;
             }
-            [data-testid="stHorizontalBlock"]:has(.data-filter-label) > [data-testid="stColumn"]:has(.data-excel-download) {
+            [data-testid="stHorizontalBlock"]:has(.data-filter-label) > [data-testid="stColumn"]:has(.st-key-teacher_excel_download) {
                 flex: 0 0 auto !important;
                 flex-shrink: 0 !important;
                 width: auto !important;
@@ -1132,8 +1138,11 @@ def render() -> None:
         st.markdown('<p class="data-type-label">유형1</p>', unsafe_allow_html=True)
     with type_col:
         st.markdown('<span class="data-type-filter"></span>', unsafe_allow_html=True)
-        if st.session_state.get("teacher_grid_type") not in GRID_TYPE_OPTIONS:
-            st.session_state["teacher_grid_type"] = TEACHER_TYPE_OPTIONS[0]
+        if not st.session_state.get("teacher_grid_type_ready"):
+            st.session_state["teacher_grid_type"] = GRID_TYPE_OPTIONS[0]
+            st.session_state["teacher_grid_type_ready"] = True
+        elif st.session_state.get("teacher_grid_type") not in GRID_TYPE_OPTIONS:
+            st.session_state["teacher_grid_type"] = GRID_TYPE_OPTIONS[0]
         type_filter = st.selectbox(
             "유형1",
             options=list(GRID_TYPE_OPTIONS),
@@ -1160,7 +1169,6 @@ def render() -> None:
             ]
 
     with excel_col:
-        st.markdown('<span class="data-excel-download"></span>', unsafe_allow_html=True)
         can_download = bool(rows)
         st.download_button(
             "엑셀",
