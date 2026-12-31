@@ -66,9 +66,9 @@ def _admin_password_ok(scope: str) -> bool:
 st.markdown("### 새꿈이")
 
 # 메뉴 탭 + 하단 콘텐츠 영역
-# 목록·반배정 탭을 고르면 다시 실행해 DB에서 members를 다시 읽는다.
+# 조직도·반 현황 탭을 고르면 다시 실행해 DB에서 members를 다시 읽는다.
 tab_tree, tab_student, tab_teacher, tab_search, tab_photo, tab_admin = st.tabs(
-    ["목록", "반배정", "교사", "검색", "사진", "ADMIN"],
+    ["조직도", "반 현황", "교사정보", "검색", "사진", "ADMIN"],
     key="main_tabs",
     on_change="rerun",
 )
