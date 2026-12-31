@@ -16,26 +16,9 @@ import streamlit.components.v1 as components
 from openai import OpenAI
 from supabase import ClientOptions, create_client
 
-VISIBLE_ROWS = 7
-GRID_ROW_HEIGHT = 35
 YEAR_OPTIONS = (2027,)
 DEFAULT_YEAR = 2027
 
-# 화면 컬럼 순서. 키는 DB 컬럼, 값은 표시명.
-VISIBLE_COLUMNS: tuple[tuple[str, str], ...] = (
-    ("name", "이름"),
-    ("name_distinct", "구분"),
-    ("gender", "성별"),
-    ("part", "부"),
-    ("grade", "학년"),
-    ("class", "반"),
-    ("teacher_name", "담임 선생님"),
-    ("birth_date", "생년월일"),
-    ("age", "나이"),
-    ("mobile", "휴대전화"),
-    ("household_head", "세대주"),
-    ("jibeon_address", "지번주소"),
-)
 PRE_PROMPT = """# 역할
 저는 어린이를 교육하는 교사로써, 학생 명단을 보고 한국어로 답변하는 선생님.
 
@@ -55,7 +38,7 @@ PRE_PROMPT = """# 역할
 - name_distinct: 동명이인 구분 한 글자. 없으면 빈 문자열
 - part, grade, class: 부, 학년, 반 숫자. 예: 2, 2, 11
 - children_group_div: part-grade-class를 이은 표시 값. 예: `2-2-11`
-- children_group: "유년-유년2부-2학년-11반" 형태의 조직 경로. 화면 그리드에는 보이지 않는다.
+- children_group: "유년-유년2부-2학년-11반" 형태의 조직 경로.
 
 # members
 {members}
@@ -70,22 +53,6 @@ _ORG_BOARD = components.declare_component(
 _PHOTO_ROOT = Path(__file__).resolve().parent / "photo"
 _PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp"}
 _PHOTO_URL = "https://raw.githubusercontent.com/okauto84/srnch/main/photo"
-
-COLUMN_WIDTHS = {
-    "이름": 90,
-    "구분": 48,
-    "성별": 48,
-    "부": 56,
-    "학년": 56,
-    "반": 56,
-    "담임 선생님": 90,
-    "생년월일": 110,
-    "나이": 48,
-    "휴대전화": 130,
-    "세대주": 90,
-    "지번주소": 280,
-}
-
 
 def _secret(name: str) -> str:
     try:
@@ -217,7 +184,7 @@ def clear_members_cache() -> None:
 
 
 def _load_indexed(year: int, *, force_refresh: bool = False) -> list[dict]:
-    """그리드와 같은 정렬(조직, 이름)로 해당 연도 회원을 읽는다."""
+    """조직, 이름 순으로 해당 연도 회원을 읽는다."""
     if force_refresh:
         clear_members_cache()
     return _fetch_members(
@@ -319,7 +286,7 @@ def _format_member_mentions(
 
 
 def _prompt_rows(rows: list[dict]) -> list[dict]:
-    """그리드/챗봇용 members에 srnch_members·srnch_teacher 조인 결과를 모두 넣는다."""
+    """챗봇용 members에 srnch_members·srnch_teacher 조인 결과를 모두 넣는다."""
     payload: list[dict] = []
     for row in rows:
         item = {}
@@ -327,17 +294,6 @@ def _prompt_rows(rows: list[dict]) -> list[dict]:
             item[key] = "" if value is None else value
         payload.append(item)
     return payload
-
-
-def _to_display_rows(rows: list[dict]) -> list[dict]:
-    display: list[dict] = []
-    for row in rows:
-        item = {}
-        for key, label in VISIBLE_COLUMNS:
-            value = row.get(key)
-            item[label] = "" if value is None else value
-        display.append(item)
-    return display
 
 
 def _members_json(rows: list[dict]) -> str:
@@ -815,359 +771,6 @@ def _apply_org_save(year: int, rows: list[dict], event: dict) -> tuple[int, int]
     return len(planned), len(delete_ids)
 
 
-_MEMBER_ADD_KEYS = (
-    "member_add_name",
-    "member_add_distinct",
-    "member_add_gender",
-    "member_add_part",
-    "member_add_grade",
-    "member_add_class",
-)
-
-
-def _next_member_id(client) -> int:
-    response = (
-        client.table("srnch_members")
-        .select("id")
-        .order("id", desc=True)
-        .limit(1)
-        .execute()
-    )
-    rows = response.data or []
-    if not rows:
-        return 1
-    current = _as_int(rows[0].get("id"))
-    return (current or 0) + 1
-
-
-def _member_client():
-    return _db_client(
-        _supabase_url(_secret("SUPABASE_PROJECT")),
-        _secret("SUPABASE_KEY"),
-    )
-
-
-def _children_group_path(dept: int, grade: int, klass: int) -> str:
-    """조직 번호를 어린이 조직 경로로 바꾼다.
-
-    1-2-4 → 유년-유년1부-2학년-04반
-    2-2-11 → 유년-유년2부-2학년-11반
-    """
-    return f"유년-유년{dept}부-{grade}학년-{klass:02d}반"
-
-
-def _member_org(part_text: str, grade_text: str, class_text: str) -> tuple[int, int, int]:
-    """부, 학년, 반 입력값을 조직 번호로 읽는다."""
-    parsed = _parse_org_div(f"{part_text.strip()}-{grade_text.strip()}-{class_text.strip()}")
-    if parsed is None:
-        raise ValueError("부, 학년, 반은 숫자로 입력하세요. 부는 1–30, 학년은 1–30, 반은 1–60입니다.")
-    return parsed
-
-
-def _member_payload(
-    name: str,
-    distinct: str,
-    gender: str,
-    part: int,
-    grade: int,
-    klass: int,
-) -> dict:
-    return {
-        "name": name,
-        "name_distinct": distinct or None,
-        "gender": gender or None,
-        "part": part,
-        "grade": grade,
-        "class": klass,
-        "children_group": _children_group_path(part, grade, klass),
-        "updated_at": date.today().isoformat(),
-    }
-
-
-def _insert_member(
-    year: int,
-    name: str,
-    distinct: str,
-    gender: str,
-    part: int,
-    grade: int,
-    klass: int,
-) -> None:
-    """이름, 구분, 성별, 부, 학년, 반을 선택 연도의 srnch_members에 추가한다."""
-    client = _member_client()
-    today = date.today().isoformat()
-    payload = _member_payload(name, distinct, gender, part, grade, klass)
-    payload["id"] = _next_member_id(client)
-    payload["year"] = int(year)
-    payload["created_at"] = today
-    client.table("srnch_members").insert(payload).execute()
-
-
-def _update_member(
-    year: int,
-    member_id: int,
-    name: str,
-    distinct: str,
-    gender: str,
-    part: int,
-    grade: int,
-    klass: int,
-) -> None:
-    """선택한 회원 한 명의 이름, 구분, 성별, 부, 학년, 반을 고친다."""
-    payload = _member_payload(name, distinct, gender, part, grade, klass)
-    response = (
-        _member_client()
-        .table("srnch_members")
-        .update(payload)
-        .eq("id", member_id)
-        .eq("year", int(year))
-        .execute()
-    )
-    if not response.data:
-        raise LookupError("수정할 회원을 찾지 못했습니다.")
-
-
-def _delete_member(year: int, member_id: int) -> None:
-    """선택한 회원 한 명을 srnch_members에서 지운다."""
-    response = (
-        _member_client()
-        .table("srnch_members")
-        .delete()
-        .eq("id", member_id)
-        .eq("year", int(year))
-        .execute()
-    )
-    if not response.data:
-        raise LookupError("삭제할 회원을 찾지 못했습니다.")
-
-
-def _field_text(value: object) -> str:
-    return "" if value is None else str(value)
-
-
-def _apply_member_form() -> None:
-    """선택 행을 입력 칸이 그려지기 전에 반영한다."""
-    if st.session_state.pop("member_add_clear", False):
-        for key in _MEMBER_ADD_KEYS:
-            st.session_state[key] = ""
-        st.session_state.pop("member_selected_id", None)
-        st.session_state.pop("member_loaded_id", None)
-        return
-    fill = st.session_state.pop("member_pending_fill", None)
-    if not fill:
-        return
-    st.session_state["member_add_name"] = fill["name"]
-    st.session_state["member_add_distinct"] = fill["distinct"]
-    st.session_state["member_add_gender"] = fill["gender"]
-    st.session_state["member_add_part"] = fill["part"]
-    st.session_state["member_add_grade"] = fill["grade"]
-    st.session_state["member_add_class"] = fill["class"]
-    st.session_state["member_selected_id"] = fill["id"]
-
-
-def _queue_member_selection(rows: list[dict], selected: list[int]) -> None:
-    """고른 행이 바뀌면 입력 칸에 넣기 위해 한 번 더 그린다."""
-    if st.session_state.pop("member_ignore_selection", False):
-        return
-    if not selected:
-        return
-    index = selected[0]
-    if index < 0 or index >= len(rows):
-        return
-    row = rows[index]
-    member_id = _as_int(row.get("id"))
-    if member_id is None or member_id == st.session_state.get("member_loaded_id"):
-        return
-    st.session_state["member_loaded_id"] = member_id
-    st.session_state["member_pending_fill"] = {
-        "id": member_id,
-        "name": _field_text(row.get("name")).strip(),
-        "distinct": _field_text(row.get("name_distinct")).strip(),
-        "gender": _field_text(row.get("gender")).strip(),
-        "part": "" if _as_int(row.get("part")) is None else str(_as_int(row.get("part"))),
-        "grade": "" if _as_int(row.get("grade")) is None else str(_as_int(row.get("grade"))),
-        "class": "" if _as_int(row.get("class")) is None else str(_as_int(row.get("class"))),
-    }
-    st.rerun()
-
-
-def _queue_member_save(
-    year: int,
-    name: str,
-    distinct: str,
-    gender: str,
-    part_text: str,
-    grade_text: str,
-    class_text: str,
-) -> bool:
-    """입력값을 검사하고, 확인 레이어에서 쓸 저장 내용을 담아 둔다."""
-    name = name.strip()
-    distinct = distinct.strip()
-    gender = gender.strip()
-    part_text = part_text.strip()
-    grade_text = grade_text.strip()
-    class_text = class_text.strip()
-    if not name:
-        st.error("이름을 입력하세요.")
-        return False
-    missing = [
-        label
-        for label, value in (("부", part_text), ("학년", grade_text), ("반", class_text))
-        if not value
-    ]
-    if missing:
-        st.error("빈칸이 있습니다: " + ", ".join(missing))
-        return False
-    try:
-        part, grade, klass = _member_org(part_text, grade_text, class_text)
-    except Exception as exc:  # noqa: BLE001
-        st.error(f"저장하지 못했습니다: {exc}")
-        return False
-    st.session_state["member_save_pending"] = {
-        "year": int(year),
-        "member_id": _as_int(st.session_state.get("member_selected_id")),
-        "name": name,
-        "distinct": distinct,
-        "gender": gender,
-        "part": part,
-        "grade": grade,
-        "class": klass,
-    }
-    return True
-
-
-def _apply_member_save(pending: dict) -> None:
-    """확인된 회원 내용을 srnch_members에 반영한다."""
-    year = int(pending["year"])
-    member_id = pending["member_id"]
-    name = str(pending["name"])
-    distinct = str(pending["distinct"])
-    gender = str(pending["gender"])
-    part = int(pending["part"])
-    grade = int(pending["grade"])
-    klass = int(pending["class"])
-    if member_id is None:
-        _insert_member(year, name, distinct, gender, part, grade, klass)
-        st.session_state["member_add_clear"] = True
-        st.session_state["member_added_msg"] = "회원을 저장했습니다."
-    else:
-        _update_member(year, int(member_id), name, distinct, gender, part, grade, klass)
-        st.session_state["member_loaded_id"] = int(member_id)
-        st.session_state["member_ignore_selection"] = True
-        st.session_state["member_added_msg"] = "회원을 수정했습니다."
-    clear_members_cache()
-
-
-@st.dialog("알림", width="small", dismissible=False)
-def _confirm_member_save() -> None:
-    """저장 전에 변경 내용을 레이어에서 한 번 더 확인한다."""
-    st.markdown("변경 내용으로 저장하시겠습니까?")
-    cancel_col, ok_col = st.columns(2)
-    with cancel_col:
-        cancel = st.button("취소", key="member_save_cancel", use_container_width=True)
-    with ok_col:
-        confirm = st.button(
-            "확인",
-            key="member_save_ok",
-            type="primary",
-            use_container_width=True,
-        )
-    if cancel:
-        st.session_state.pop("member_save_pending", None)
-        st.rerun()
-    if not confirm:
-        return
-    pending = st.session_state.get("member_save_pending")
-    if not isinstance(pending, dict):
-        st.session_state.pop("member_save_pending", None)
-        st.rerun()
-        return
-    try:
-        _apply_member_save(pending)
-    except Exception as exc:  # noqa: BLE001
-        st.error(f"저장하지 못했습니다: {exc}")
-        return
-    st.session_state.pop("member_save_pending", None)
-    st.rerun()
-
-
-def _render_member_add(year: int) -> None:
-    """인원 현황 아래 회원 수정."""
-    _apply_member_form()
-    added = st.session_state.pop("member_added_msg", "")
-    deleted_msg = st.session_state.pop("member_deleted_msg", "")
-    if added:
-        st.success(added)
-    if deleted_msg:
-        st.success(deleted_msg)
-
-    st.markdown('<span class="member-quick-add"></span>', unsafe_allow_html=True)
-    (
-        name_col,
-        distinct_col,
-        gender_col,
-        part_col,
-        grade_col,
-        class_col,
-        delete_col,
-        save_col,
-    ) = st.columns(
-        [1.1, 0.55, 0.55, 0.5, 0.55, 0.5, 0.85, 0.85],
-        vertical_alignment="bottom",
-        wrap=False,
-    )
-    with name_col:
-        name = st.text_input("이름", key="member_add_name")
-    with distinct_col:
-        distinct = st.text_input("구분", key="member_add_distinct")
-    with gender_col:
-        gender = st.text_input("성별", key="member_add_gender")
-    with part_col:
-        part_text = st.text_input("부", placeholder="2", key="member_add_part")
-    with grade_col:
-        grade_text = st.text_input("학년", placeholder="2", key="member_add_grade")
-    with class_col:
-        class_text = st.text_input("반", placeholder="11", key="member_add_class")
-    with delete_col:
-        deleted = st.button("삭제", key="member_add_delete_btn", type="secondary")
-    with save_col:
-        submitted = st.button("저장", key="member_add_save_btn", type="primary")
-
-    if deleted:
-        st.session_state.pop("member_save_pending", None)
-        member_id = _as_int(st.session_state.get("member_selected_id"))
-        if member_id is None:
-            st.error("그리드에서 삭제할 회원을 선택하세요.")
-            return
-        try:
-            _delete_member(int(year), member_id)
-        except Exception as exc:  # noqa: BLE001
-            st.error(f"삭제하지 못했습니다: {exc}")
-            return
-        st.session_state["member_add_clear"] = True
-        st.session_state["member_grid_generation"] = (
-            int(st.session_state.get("member_grid_generation", 0)) + 1
-        )
-        st.session_state["member_deleted_msg"] = "회원을 삭제했습니다."
-        clear_members_cache()
-        st.rerun()
-
-    if submitted and not _queue_member_save(
-        int(year),
-        name,
-        distinct,
-        gender,
-        part_text,
-        grade_text,
-        class_text,
-    ):
-        st.session_state.pop("member_save_pending", None)
-        return
-
-    if st.session_state.get("member_save_pending"):
-        _confirm_member_save()
-
-
 def _org_saved_text(moved: int, deleted: int) -> str:
     parts: list[str] = []
     if moved:
@@ -1183,7 +786,7 @@ def _toggle_org_edit() -> None:
 
 
 def _render_org_board(year: int, rows: list[dict]) -> None:
-    """인원 현황 위 조직 구분. 이동·삭제는 화면 메모리에 두고 저장 때 DB에 반영한다."""
+    """조직 구분. 이동·삭제는 화면 메모리에 두고 저장 때 DB에 반영한다."""
     editing = bool(st.session_state.get("org_edit_mode", False))
     title_col, edit_col, _ = st.columns([1, 1, 8], vertical_alignment="center")
     with title_col:
@@ -1536,124 +1139,6 @@ def render(*, force_refresh: bool = False) -> None:
             color: var(--text-color);
             font-weight: 700;
         }
-        [data-testid="stCaptionContainer"] {
-            margin-top: 0 !important;
-            margin-bottom: 0.15rem !important;
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add):not(:has([data-testid="stTabs"])) {
-            gap: 0.15rem;
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stTextInput"] {
-            margin-bottom: 0;
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stTextInput"] label {
-            font-size: 0.68rem;
-            line-height: 1.1;
-            min-height: 0;
-            margin-bottom: 0.05rem;
-            padding-bottom: 0;
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stTextInput"] label p {
-            font-size: 0.68rem;
-            line-height: 1.1;
-            margin: 0;
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stTextInput"] [data-baseweb="input"],
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stTextInput"] [data-baseweb="base-input"] {
-            min-height: 0.8rem !important;
-            height: 0.8rem !important;
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stTextInput"] input {
-            min-height: 0.8rem !important;
-            height: 0.8rem !important;
-            padding-top: 0 !important;
-            padding-bottom: 0 !important;
-            font-size: 0.7rem;
-            line-height: 0.8rem;
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stHorizontalBlock"]:has([data-testid="stTextInput"]):has([data-testid="stBaseButton-secondary"]) {
-            flex-wrap: nowrap !important;
-            overflow-x: auto !important;
-            overflow-y: hidden !important;
-            width: 100% !important;
-            max-width: 100% !important;
-            gap: 0.35rem !important;
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stHorizontalBlock"]:has([data-testid="stTextInput"]):has([data-testid="stBaseButton-secondary"]) > [data-testid="stColumn"] {
-            flex: 0 0 auto !important;
-            width: auto !important;
-            min-width: 0 !important;
-            max-width: none !important;
-            overflow: visible !important;
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stHorizontalBlock"]:has([data-testid="stTextInput"]):has([data-testid="stBaseButton-secondary"]) > [data-testid="stColumn"]:nth-child(1) {
-            flex-basis: 6.25rem !important;
-            width: 6.25rem !important;
-            min-width: 6.25rem !important;
-            max-width: 6.25rem !important;
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stHorizontalBlock"]:has([data-testid="stTextInput"]):has([data-testid="stBaseButton-secondary"]) > [data-testid="stColumn"]:nth-child(2),
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stHorizontalBlock"]:has([data-testid="stTextInput"]):has([data-testid="stBaseButton-secondary"]) > [data-testid="stColumn"]:nth-child(3),
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stHorizontalBlock"]:has([data-testid="stTextInput"]):has([data-testid="stBaseButton-secondary"]) > [data-testid="stColumn"]:nth-child(5) {
-            flex-basis: 2.7rem !important;
-            width: 2.7rem !important;
-            min-width: 2.7rem !important;
-            max-width: 2.7rem !important;
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stHorizontalBlock"]:has([data-testid="stTextInput"]):has([data-testid="stBaseButton-secondary"]) > [data-testid="stColumn"]:nth-child(4),
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stHorizontalBlock"]:has([data-testid="stTextInput"]):has([data-testid="stBaseButton-secondary"]) > [data-testid="stColumn"]:nth-child(6) {
-            flex-basis: 2.35rem !important;
-            width: 2.35rem !important;
-            min-width: 2.35rem !important;
-            max-width: 2.35rem !important;
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stTextInput"] {
-            width: 100% !important;
-            min-width: 0 !important;
-            max-width: 100% !important;
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stButton"] button {
-            min-height: 0;
-            height: auto;
-            padding: 8px 28px;
-            border-radius: 8px !important;
-            font-size: 14px;
-            font-weight: 700;
-            line-height: 1.2;
-            white-space: nowrap;
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stBaseButton-primary"] {
-            border: 0 !important;
-            background: #2563eb !important;
-            color: #fff !important;
-            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stBaseButton-primary"]:hover {
-            background: #1d4ed8 !important;
-            color: #fff !important;
-            border: 0 !important;
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stBaseButton-primary"] p {
-            font-size: 14px;
-            font-weight: 700;
-            color: #fff;
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stBaseButton-secondary"] {
-            border: 1px solid #b42318 !important;
-            background: #fff !important;
-            color: #b42318 !important;
-            box-shadow: none;
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stBaseButton-secondary"]:hover {
-            background: #fff5f5 !important;
-            color: #b42318 !important;
-            border: 1px solid #b42318 !important;
-        }
-        [data-testid="stVerticalBlock"]:has(.member-quick-add) [data-testid="stBaseButton-secondary"] p {
-            font-size: 14px;
-            font-weight: 700;
-            color: #b42318;
-        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -1680,27 +1165,4 @@ def render(*, force_refresh: bool = False) -> None:
 
     _render_org_board(int(selected_year), indexed)
     _render_composition(indexed)
-
-    st.markdown('<p class="tree-section">인원 현황</p>', unsafe_allow_html=True)
-    st.caption(f"총 {len(indexed)}건")
-    if not indexed:
-        st.info(f"{selected_year}년 표시할 회원이 없습니다.")
-    else:
-        generation = int(st.session_state.get("member_grid_generation", 0))
-        selected_state = st.dataframe(
-            _to_display_rows(indexed),
-            hide_index=True,
-            use_container_width=True,
-            height=GRID_ROW_HEIGHT * (min(len(indexed), VISIBLE_ROWS) + 1),
-            column_order=[label for _key, label in VISIBLE_COLUMNS],
-            on_select="rerun",
-            selection_mode="single-row",
-            key=f"member_grid_{selected_year}_{generation}",
-            column_config={
-                label: st.column_config.TextColumn(label, width=COLUMN_WIDTHS[label])
-                for _key, label in VISIBLE_COLUMNS
-            },
-        )
-        _queue_member_selection(indexed, list(selected_state.selection.rows))
-    _render_member_add(int(selected_year))
     _render_chat(indexed)
