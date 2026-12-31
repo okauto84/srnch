@@ -310,7 +310,7 @@ def _render_search(
     with st.form(f"search_{scope}_form", border=False):
         input_col, button_col, _ = st.columns([3, 0.8, 2.2], vertical_alignment="bottom")
         with input_col:
-            st.text_input(label, key=input_key, placeholder=placeholder)
+            st.text_input(label, key=input_key, placeholder=placeholder, label_visibility="collapsed")
         with button_col:
             st.form_submit_button(
                 "검색",
