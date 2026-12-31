@@ -18,7 +18,8 @@ from tab11_student import _db_client
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-YEAR_OPTIONS = (2026, 2027)
+YEAR_OPTIONS = (2027,)
+DEFAULT_YEAR = 2027
 
 MEMBER_FIELDS = (
     "id",
@@ -527,7 +528,7 @@ def render() -> None:
         return
 
     if st.session_state.get("admin_sync_year") not in YEAR_OPTIONS:
-        st.session_state["admin_sync_year"] = YEAR_OPTIONS[0]
+        st.session_state["admin_sync_year"] = DEFAULT_YEAR
     year_col, _ = st.columns([1, 5])
     with year_col:
         selected_year = st.selectbox("기준 연도", options=list(YEAR_OPTIONS), key="admin_sync_year")

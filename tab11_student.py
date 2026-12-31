@@ -18,7 +18,7 @@ from supabase import ClientOptions, create_client
 
 VISIBLE_ROWS = 7
 GRID_ROW_HEIGHT = 35
-YEAR_OPTIONS = (2026, 2027)
+YEAR_OPTIONS = (2027,)
 DEFAULT_YEAR = 2027
 
 # 화면 컬럼 순서. 키는 DB 컬럼, 값은 표시명.
@@ -410,7 +410,27 @@ def _render_chat(
     reference_note: str | None = None,
     protect_labels: list[str] | None = None,
     placeholder: str | None = None,
+    title: str = "챗봇",
 ) -> None:
+    st.markdown(
+        """
+        <style>
+        [data-testid="stMarkdownContainer"]:has(.chat-section) {
+            margin-bottom: 0 !important;
+        }
+        .chat-section {
+            margin: 0.8rem 0 0.2rem;
+            padding-top: 0.22rem;
+            border-top: 2px solid rgba(128, 128, 128, 0.55);
+            font-size: 1rem;
+            font-weight: 700;
+            line-height: 1.2;
+        }
+        </style>
+        """
+        + f'<div class="chat-section">{title}</div>',
+        unsafe_allow_html=True,
+    )
     try:
         api_key = _secret("openai_api_key")
     except Exception as exc:  # noqa: BLE001

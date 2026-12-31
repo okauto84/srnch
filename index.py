@@ -7,6 +7,7 @@ import streamlit as st
 import tab10_tree
 import tab11_student
 import tab20_teacher
+import tab21_search
 import tab30_photo
 import tab90_admin
 
@@ -66,8 +67,8 @@ st.markdown("### 새꿈이")
 
 # 메뉴 탭 + 하단 콘텐츠 영역
 # 목록·반배정 탭을 고르면 다시 실행해 DB에서 members를 다시 읽는다.
-tab_tree, tab_student, tab_teacher, tab_photo, tab_admin = st.tabs(
-    ["목록", "반배정", "선생님", "사진", "ADMIN"],
+tab_tree, tab_student, tab_teacher, tab_search, tab_photo, tab_admin = st.tabs(
+    ["목록", "반배정", "교사", "검색", "사진", "ADMIN"],
     key="main_tabs",
     on_change="rerun",
 )
@@ -83,6 +84,10 @@ if tab_student.open:
 if tab_teacher.open:
     with tab_teacher:
         tab20_teacher.render()
+
+if tab_search.open:
+    with tab_search:
+        tab21_search.render()
 
 if tab_photo.open:
     with tab_photo:
