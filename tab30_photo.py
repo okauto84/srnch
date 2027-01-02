@@ -10,10 +10,11 @@ from urllib.parse import quote, urlparse
 import requests
 import streamlit as st
 from PIL import Image as PILImage
+from PIL import ImageDraw, ImageFont, ImageOps
 
 from tab10_tree import _PHOTO_EXTS, _PHOTO_URL
 
-_KIND_FOLDER = {"교사": "teacher", "학생": "student"}
+_KIND_FOLDER = {"교사": "teacher", "학생": "student", "학생(일상)": "student_type1"}
 _FORMAT_EXT = {
     "JPEG": ".jpg",
     "PNG": ".png",
@@ -21,7 +22,22 @@ _FORMAT_EXT = {
     "GIF": ".gif",
     "WEBP": ".webp",
 }
+_SAVE_FORMAT = {
+    ".jpg": "JPEG",
+    ".jpeg": "JPEG",
+    ".png": "PNG",
+    ".bmp": "BMP",
+    ".gif": "GIF",
+    ".webp": "WEBP",
+}
 _NAME_FORBIDDEN = set('\\/:*?"<>|')
+_FONT_CANDIDATES = (
+    Path(r"C:\Windows\Fonts\malgun.ttf"),
+    Path(r"C:\Windows\Fonts\malgunbd.ttf"),
+    Path("/usr/share/fonts/truetype/nanum/NanumGothic.ttf"),
+    Path("/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc"),
+    Path("/System/Library/Fonts/AppleSDGothicNeo.ttc"),
+)
 
 
 def _secret(name: str) -> str:
@@ -86,6 +102,55 @@ def _saved_filename(person_name: str, source_name: str, data: bytes) -> str:
     return f"{_person_stem(person_name)}{_photo_suffix(source_name, data)}"
 
 
+def _name_font(size: int) -> ImageFont.ImageFont:
+    """한글 이름을 그릴 글꼴. 없으면 기본 글꼴을 쓴다."""
+    for path in _FONT_CANDIDATES:
+        if path.is_file():
+            return ImageFont.truetype(str(path), size=size)
+    return ImageFont.load_default()
+
+
+def _stamp_name(data: bytes, person_name: str, suffix: str) -> bytes:
+    """사진 오른쪽 아래에 작은 이름 글자를 넣고 같은 형식의 사진으로 돌려준다."""
+    label = _person_stem(person_name)
+    save_format = _SAVE_FORMAT.get(suffix.lower())
+    if save_format is None:
+        raise ValueError("사진 파일만 업로드할 수 있습니다.")
+
+    with PILImage.open(BytesIO(data)) as source:
+        image = ImageOps.exif_transpose(source)
+        canvas = image.convert("RGBA")
+        draw = ImageDraw.Draw(canvas)
+        short = min(canvas.size)
+        font_size = max(11, short // 18)
+        font = _name_font(font_size)
+        bbox = draw.textbbox((0, 0), label, font=font)
+        text_w = bbox[2] - bbox[0]
+        text_h = bbox[3] - bbox[1]
+        pad = max(4, short // 40)
+        x = max(pad, canvas.width - text_w - pad)
+        y = max(pad, canvas.height - text_h - pad)
+        outline = max(1, font_size // 12)
+        for dx in range(-outline, outline + 1):
+            for dy in range(-outline, outline + 1):
+                if dx == 0 and dy == 0:
+                    continue
+                draw.text((x + dx, y + dy), label, font=font, fill=(0, 0, 0, 200))
+        draw.text((x, y), label, font=font, fill=(255, 255, 255, 235))
+
+        if save_format in {"JPEG", "BMP", "GIF"}:
+            canvas = canvas.convert("RGB")
+        elif canvas.mode != "RGBA":
+            canvas = canvas.convert("RGBA")
+
+        out = BytesIO()
+        save_kwargs: dict[str, object] = {}
+        if save_format == "JPEG":
+            save_kwargs["quality"] = 92
+        canvas.save(out, format=save_format, **save_kwargs)
+        return out.getvalue()
+
+
 def _github_error(response: requests.Response) -> str:
     message = ""
     try:
@@ -100,10 +165,10 @@ def _github_error(response: requests.Response) -> str:
 
 
 def _upload_photo(kind: str, filename: str, data: bytes) -> str:
-    """선택한 사진을 photo/teacher 또는 photo/student에 커밋한다."""
+    """선택한 사진을 photo/teacher, photo/student, photo/student_type1에 커밋한다."""
     folder = _KIND_FOLDER.get(kind)
     if folder is None:
-        raise ValueError("교사 또는 학생을 선택하세요.")
+        raise ValueError("교사, 학생, 학생(일상) 중에서 선택하세요.")
     filename = Path(str(filename or "")).name
     if Path(filename).suffix.lower() not in _PHOTO_EXTS or not Path(filename).stem:
         raise ValueError("사진 파일만 업로드할 수 있습니다.")
@@ -157,7 +222,7 @@ def render() -> None:
 
     kind = st.radio(
         "1. 누구의 사진을 업로드할 것인지 선택해주세요.",
-        ("교사", "학생"),
+        ("교사", "학생", "학생(일상)"),
         horizontal=True,
         key="photo_target",
     )
@@ -186,8 +251,10 @@ def render() -> None:
         st.error("사진 파일만 업로드할 수 있습니다.")
         return
     try:
-        filename = _saved_filename(person_name, uploaded.name, uploaded.getvalue())
-        _upload_photo(kind, filename, uploaded.getvalue())
+        raw = uploaded.getvalue()
+        filename = _saved_filename(person_name, uploaded.name, raw)
+        stamped = _stamp_name(raw, person_name, Path(filename).suffix)
+        _upload_photo(kind, filename, stamped)
     except Exception as exc:  # noqa: BLE001
         st.error(str(exc))
         return
