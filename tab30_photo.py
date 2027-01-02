@@ -28,10 +28,31 @@ _PHOTO_KIND_CSS = """
     gap: 0.85rem !important;
 }
 .st-key-photo_kind_official {
+    position: relative !important;
     width: fit-content !important;
+    gap: 0 !important;
+    margin-top: 0.5rem !important;
+    padding: 0.1rem 0.3rem !important;
 }
-.st-key-photo_kind_official [data-testid="stVerticalBlockBorderWrapper"] {
-    padding: 0.28rem 0.7rem 0.32rem !important;
+.st-key-photo_kind_official::before {
+    content: "조직도";
+    position: absolute;
+    top: -0.5rem;
+    left: 0.5rem;
+    padding: 0 0.3rem;
+    background: var(--background-color, #fff);
+    color: var(--text-color, #31333f);
+    font-size: 0.78rem;
+    line-height: 1.2;
+}
+.st-key-photo_kind_main [data-testid="stRadio"],
+.st-key-photo_kind_main [data-testid="stRadioGroup"],
+.st-key-photo_kind_daily [data-testid="stRadio"],
+.st-key-photo_kind_daily [data-testid="stRadioGroup"] {
+    min-height: 0 !important;
+}
+.st-key-photo_kind_row .st-key-photo_kind_daily {
+    margin-top: 0.2rem !important;
 }
 .st-key-photo_kind_main,
 .st-key-photo_kind_daily {

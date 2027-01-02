@@ -2024,10 +2024,36 @@ def render(*, force_refresh: bool = False) -> None:
             border-radius: 4px;
             padding: 0.08rem 0.28rem;
         }
+        .st-key-tree_dept_search_row {
+            width: fit-content !important;
+            margin: 0.08rem 0 0.1rem !important;
+        }
+        .st-key-tree_dept_search_row [data-testid="stHorizontalBlock"],
+        .st-key-tree_dept_search_row[data-testid="stHorizontalBlock"] {
+            align-items: center !important;
+            flex-wrap: nowrap !important;
+            gap: 0.35rem !important;
+            width: fit-content !important;
+        }
+        .st-key-tree_dept_search_row [data-testid="stLayoutWrapper"],
+        .st-key-tree_dept_search_row [data-testid="stElementContainer"] {
+            width: fit-content !important;
+            flex: 0 0 auto !important;
+        }
+        p.tree-dept-search-label {
+            margin: 0 !important;
+            padding: 0 !important;
+            font-size: 0.72rem !important;
+            line-height: 1.15 !important;
+            white-space: nowrap !important;
+        }
+        .st-key-tree_dept_search_row [data-testid="stMarkdownContainer"]:has(.tree-dept-search-label) {
+            margin-bottom: 0 !important;
+        }
         .st-key-tree_dept_query {
             width: 7.2rem !important;
             max-width: 7.2rem !important;
-            margin: 0.08rem 0 0.1rem !important;
+            margin: 0 !important;
         }
         .st-key-tree_dept_query [data-testid="stTextInput"],
         .st-key-tree_dept_query [data-testid="stTextInputRootElement"],
@@ -2325,12 +2351,14 @@ def render(*, force_refresh: bool = False) -> None:
     dept_teacher_photos = bool(st.session_state.get("tree_dept_teacher_photos"))
     dept_student_photos = bool(st.session_state.get("tree_dept_student_photos"))
     with st.form("tree_dept_find", border=False, enter_to_submit=True):
-        dept_query = st.text_input(
-            "부서 학생 찾기",
-            key="tree_dept_query",
-            placeholder="이름",
-            label_visibility="collapsed",
-        )
+        with st.container(horizontal=True, vertical_alignment="center", key="tree_dept_search_row"):
+            st.markdown('<p class="tree-dept-search-label">검색</p>', unsafe_allow_html=True)
+            dept_query = st.text_input(
+                "부서 학생 찾기",
+                key="tree_dept_query",
+                placeholder="이름",
+                label_visibility="collapsed",
+            )
         st.form_submit_button("찾기", key="tree_dept_find_btn")
     matches = _dept_query_matches(rows, dept_query)
     focus_ids = {_member_focus_id(row) for row in matches}
