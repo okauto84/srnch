@@ -600,6 +600,65 @@ def _render_dept_autocomplete(rows: list[dict], focus_id: str = "") -> None:
     )
 
 
+def _staff_suggest_js() -> str:
+    """부서 자동완성과 같은 동작을 운영단 입력 칸에만 붙인다."""
+    script = _DEPT_SUGGEST_JS.replace(
+        """function findInput() {
+    return document.querySelector('input[aria-label="부서 학생 찾기"]')
+      || Array.from(document.querySelectorAll("input")).find((el) =>
+        (el.getAttribute("placeholder") || "") === "이름"
+      );
+  }""",
+        """function findInput() {
+    return document.querySelector('input[aria-label="운영단 찾기"]');
+  }""",
+    )
+    script = script.replace("window.__srnchDeptSuggestVersion", "window.__srnchStaffSuggestVersion")
+    script = script.replace("window.__srnchDeptSuggestInstall", "window.__srnchStaffSuggestInstall")
+    script = script.replace("window.__srnchDeptSuggest", "window.__srnchStaffSuggest")
+    script = script.replace("srnch-dept-suggest-box", "srnch-staff-suggest-box")
+    script = script.replace("srnchDeptSuggestBound", "srnchStaffSuggestBound")
+    script = script.replace("box.dataset.srnchBound", "box.dataset.srnchStaffBound")
+    return script.replace('const VERSION = "2";', 'const VERSION = "1";')
+
+
+def _render_staff_autocomplete(rows: list[dict], focus_id: str = "") -> None:
+    """운영단 입력 칸에 글자마다 같은 이름 정보를 팁으로 보여 준다."""
+    payload = json.dumps(_staff_suggest_items(rows), ensure_ascii=False).replace("<", "\\u003c")
+    script = json.dumps(_staff_suggest_js())
+    focus = json.dumps(focus_id)
+    st.iframe(
+        """
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>srnch-staff-suggest</title></head>
+<body>
+<script>
+(function () {
+  const host = window.parent;
+  host.__srnchStaffSuggest = __PAYLOAD__;
+  if (host.__srnchStaffSuggestVersion !== "1") {
+    const script = host.document.createElement("script");
+    script.textContent = __SCRIPT__;
+    host.document.body.appendChild(script);
+  }
+  if (host.__srnchStaffSuggestInstall) host.__srnchStaffSuggestInstall();
+  const focusId = __FOCUS__;
+  if (focusId) {
+    window.setTimeout(() => {
+      const target = host.document.getElementById("tree-staff-" + focusId);
+      if (target) target.scrollIntoView({ block: "center", behavior: "smooth" });
+    }, 250);
+  }
+})();
+</script>
+</body>
+</html>
+        """.replace("__PAYLOAD__", payload).replace("__SCRIPT__", script).replace("__FOCUS__", focus),
+        height=1,
+    )
+
+
 def _render_tree(
     rows: list[dict],
     homerooms: list[dict],
@@ -697,7 +756,59 @@ def _staff_mention(row: dict) -> str:
     return f"{name}({type1})"
 
 
-def _staff_html(row: dict, *, photos: bool = False) -> str:
+def _staff_focus_rows(rows: list[dict]) -> list[dict]:
+    """자동완성과 목록이 같은 운영단 줄을 가리키도록 표시 번호를 붙인다."""
+    marked: list[dict] = []
+    for index, row in enumerate(rows):
+        marked.append({**row, "_focus": str(index)})
+    return marked
+
+
+def _staff_suggest_items(rows: list[dict]) -> list[dict]:
+    """운영단 자동완성 팁에 쓸 이름과 표시 정보."""
+    items: list[dict] = []
+    for row in rows:
+        name = _text(row.get("teacher_name"))
+        if not name:
+            continue
+        type1 = _text(row.get("member_type1")) or "미지정"
+        type2 = _text(row.get("member_type2"))
+        part = _text(row.get("part"))
+        title = _staff_mention(row) or name
+        details = [
+            type1,
+            type2,
+            f"{part}부" if part else "",
+            _text(row.get("phone")),
+        ]
+        items.append(
+            {
+                "name": name,
+                "full": title,
+                "query": title,
+                "title": title,
+                "detail": " · ".join(part for part in details if part),
+                "focus": _text(row.get("_focus")),
+            }
+        )
+    return items
+
+
+def _staff_query_matches(rows: list[dict], query: str) -> list[dict]:
+    """입력한 이름 또는 이름(유형)과 같은 운영단."""
+    q = query.strip().lower()
+    if not q:
+        return []
+    found: list[dict] = []
+    for row in rows:
+        name = _text(row.get("teacher_name")).lower()
+        mention = _staff_mention(row).lower()
+        if q == name or q == mention:
+            found.append(row)
+    return found
+
+
+def _staff_html(row: dict, *, photos: bool = False, focused: bool = False) -> str:
     """운영단 한 줄. photos면 이름 바로 옆에 교사 사진을 둔다."""
     name = str(row.get("teacher_name") or "").strip() or "(이름 없음)"
     phone = str(row.get("phone") or "").strip()
@@ -705,7 +816,9 @@ def _staff_html(row: dict, *, photos: bool = False) -> str:
     text += _photo_html("teacher", name, enabled=photos, css="tree-photo")
     if phone:
         text += f" · {html.escape(phone)}"
-    return f'<p class="tree-member">{text}</p>'
+    focus = " tree-member-focus" if focused else ""
+    focus_id = html.escape(_text(row.get("_focus")))
+    return f'<p class="tree-member{focus}" id="tree-staff-{focus_id}">{text}</p>'
 
 
 @st.cache_data(ttl=30, show_spinner=False)
@@ -780,9 +893,13 @@ def _render_staff(
     opened: bool,
     generation: int,
     photos: bool = False,
+    focus_ids: set[str] | None = None,
+    focus_token: str = "",
 ) -> None:
     """유형1별로 묶어 부서 목록과 같은 펼침 목록으로 보여 준다."""
     grouped: dict[str, list[dict]] = {}
+    focused = focus_ids or set()
+    token = focus_token or "none"
     for row in rows:
         kind = str(row.get("member_type1") or "").strip() or "미지정"
         grouped.setdefault(kind, []).append(row)
@@ -795,10 +912,11 @@ def _render_staff(
                 str(row.get("teacher_name") or "").strip(),
             ),
         )
+        kind_open = opened or any(_text(row.get("_focus")) in focused for row in people)
         with st.expander(
             f"{kind} · ({len(people)}명)",
-            expanded=opened,
-            key=f"tree_staff_{year}_{generation}_{index}",
+            expanded=kind_open,
+            key=f"tree_staff_{year}_{generation}_{token}_{index}",
         ):
             subgroups: dict[str, list[dict]] = {}
             for person in people:
@@ -806,17 +924,32 @@ def _render_staff(
                 subgroups.setdefault(type2, []).append(person)
             if set(subgroups) == {""}:
                 for person in subgroups[""]:
-                    st.markdown(_staff_html(person, photos=photos), unsafe_allow_html=True)
+                    st.markdown(
+                        _staff_html(
+                            person,
+                            photos=photos,
+                            focused=_text(person.get("_focus")) in focused,
+                        ),
+                        unsafe_allow_html=True,
+                    )
                 continue
             for sub_index, type2 in enumerate(sorted(subgroups, key=lambda value: (value == "", value))):
                 members = subgroups[type2]
+                type_open = opened or any(_text(row.get("_focus")) in focused for row in members)
                 with st.expander(
                     f"{type2 or '기타'} · ({len(members)}명)",
-                    expanded=opened,
-                    key=f"tree_staff_{year}_{generation}_{index}_{sub_index}",
+                    expanded=type_open,
+                    key=f"tree_staff_{year}_{generation}_{token}_{index}_{sub_index}",
                 ):
                     for person in members:
-                        st.markdown(_staff_html(person, photos=photos), unsafe_allow_html=True)
+                        st.markdown(
+                            _staff_html(
+                                person,
+                                photos=photos,
+                                focused=_text(person.get("_focus")) in focused,
+                            ),
+                            unsafe_allow_html=True,
+                        )
 
 
 def _org_export_attr(export: str) -> str:
@@ -2023,19 +2156,24 @@ def render(*, force_refresh: bool = False) -> None:
             border-radius: 4px;
             padding: 0.08rem 0.28rem;
         }
-        .st-key-tree_dept_search_row {
+        .st-key-tree_dept_search_row,
+        .st-key-tree_staff_search_row {
             width: fit-content !important;
             margin: 0.08rem 0 0.1rem !important;
         }
         .st-key-tree_dept_search_row [data-testid="stHorizontalBlock"],
-        .st-key-tree_dept_search_row[data-testid="stHorizontalBlock"] {
+        .st-key-tree_dept_search_row[data-testid="stHorizontalBlock"],
+        .st-key-tree_staff_search_row [data-testid="stHorizontalBlock"],
+        .st-key-tree_staff_search_row[data-testid="stHorizontalBlock"] {
             align-items: center !important;
             flex-wrap: nowrap !important;
             gap: 0.35rem !important;
             width: fit-content !important;
         }
         .st-key-tree_dept_search_row [data-testid="stLayoutWrapper"],
-        .st-key-tree_dept_search_row [data-testid="stElementContainer"] {
+        .st-key-tree_dept_search_row [data-testid="stElementContainer"],
+        .st-key-tree_staff_search_row [data-testid="stLayoutWrapper"],
+        .st-key-tree_staff_search_row [data-testid="stElementContainer"] {
             width: fit-content !important;
             flex: 0 0 auto !important;
         }
@@ -2046,23 +2184,29 @@ def render(*, force_refresh: bool = False) -> None:
             line-height: 1.15 !important;
             white-space: nowrap !important;
         }
-        .st-key-tree_dept_search_row [data-testid="stMarkdownContainer"]:has(.tree-dept-search-label) {
+        .st-key-tree_dept_search_row [data-testid="stMarkdownContainer"]:has(.tree-dept-search-label),
+        .st-key-tree_staff_search_row [data-testid="stMarkdownContainer"]:has(.tree-dept-search-label) {
             margin-bottom: 0 !important;
         }
-        .st-key-tree_dept_query {
+        .st-key-tree_dept_query,
+        .st-key-tree_staff_query {
             width: 7.2rem !important;
             max-width: 7.2rem !important;
             margin: 0 !important;
         }
         .st-key-tree_dept_query [data-testid="stTextInput"],
         .st-key-tree_dept_query [data-testid="stTextInputRootElement"],
-        .st-key-tree_dept_query .react-aria-TextField {
+        .st-key-tree_dept_query .react-aria-TextField,
+        .st-key-tree_staff_query [data-testid="stTextInput"],
+        .st-key-tree_staff_query [data-testid="stTextInputRootElement"],
+        .st-key-tree_staff_query .react-aria-TextField {
             width: 7.2rem !important;
             height: 1.25rem !important;
             min-height: 1.25rem !important;
             max-height: 1.25rem !important;
         }
-        .st-key-tree_dept_query input {
+        .st-key-tree_dept_query input,
+        .st-key-tree_staff_query input {
             height: 1.25rem !important;
             min-height: 1.25rem !important;
             max-height: 1.25rem !important;
@@ -2070,24 +2214,29 @@ def render(*, force_refresh: bool = False) -> None:
             font-size: 0.72rem !important;
             line-height: 1.15 !important;
         }
-        [data-testid="stForm"]:has(.st-key-tree_dept_query) [data-testid="stVerticalBlock"] {
+        [data-testid="stForm"]:has(.st-key-tree_dept_query) [data-testid="stVerticalBlock"],
+        [data-testid="stForm"]:has(.st-key-tree_staff_query) [data-testid="stVerticalBlock"] {
             gap: 0 !important;
         }
-        .st-key-tree_dept_find_btn {
+        .st-key-tree_dept_find_btn,
+        .st-key-tree_staff_find_btn {
             display: none !important;
             height: 0 !important;
             margin: 0 !important;
             padding: 0 !important;
         }
-        [data-testid="stForm"]:has(.st-key-tree_dept_query) {
+        [data-testid="stForm"]:has(.st-key-tree_dept_query),
+        [data-testid="stForm"]:has(.st-key-tree_staff_query) {
             border: 0 !important;
             padding: 0 !important;
             gap: 0 !important;
         }
-        [data-testid="stElementContainer"]:has(.st-key-tree_dept_query) {
+        [data-testid="stElementContainer"]:has(.st-key-tree_dept_query),
+        [data-testid="stElementContainer"]:has(.st-key-tree_staff_query) {
             margin-bottom: 0.1rem !important;
         }
-        [data-testid="stElementContainer"]:has(iframe[srcdoc*="srnch-dept-suggest"]) {
+        [data-testid="stElementContainer"]:has(iframe[srcdoc*="srnch-dept-suggest"]),
+        [data-testid="stElementContainer"]:has(iframe[srcdoc*="srnch-staff-suggest"]) {
             display: none !important;
             height: 0 !important;
             margin: 0 !important;
@@ -2385,10 +2534,26 @@ def render(*, force_refresh: bool = False) -> None:
     staff: list[dict] = []
     try:
         staff_year = int(selected_year)
-        staff = _load_staff(staff_year, force_refresh=force_refresh)
+        staff = _staff_focus_rows(_load_staff(staff_year, force_refresh=force_refresh))
     except Exception as exc:  # noqa: BLE001
         st.error(f"운영단 목록을 불러오지 못했습니다: {exc}")
     else:
+        with st.form("tree_staff_find", border=False, enter_to_submit=True):
+            with st.container(horizontal=True, vertical_alignment="center", key="tree_staff_search_row"):
+                st.markdown('<p class="tree-dept-search-label">검색</p>', unsafe_allow_html=True)
+                staff_query = st.text_input(
+                    "운영단 찾기",
+                    key="tree_staff_query",
+                    placeholder="이름",
+                    label_visibility="collapsed",
+                )
+            st.form_submit_button("찾기", key="tree_staff_find_btn")
+        staff_matches = _staff_query_matches(staff, staff_query)
+        staff_focus_ids = {_text(row.get("_focus")) for row in staff_matches}
+        _render_staff_autocomplete(
+            staff,
+            next(iter(staff_focus_ids), "") if len(staff_matches) == 1 else "",
+        )
         st.caption(f"총 {len(staff)}건")
         if not staff:
             st.info(f"{staff_year}년 담임이 아닌 운영단 정보가 없습니다.")
@@ -2399,6 +2564,8 @@ def render(*, force_refresh: bool = False) -> None:
                 opened=staff_opened,
                 generation=staff_generation,
                 photos=staff_photos,
+                focus_ids=staff_focus_ids,
+                focus_token=staff_query.strip(),
             )
     assistants: list[dict] = []
     try:
