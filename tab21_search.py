@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import re
 from datetime import date
+from io import BytesIO
 
 import streamlit as st
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 from tab11_student import (
     DEFAULT_YEAR,
     YEAR_OPTIONS,
@@ -55,6 +59,11 @@ TEACHER_COLUMNS = (
 LEFT_ALIGNED = {"family", "jibeon_address"}
 ORG_FIELDS = ("part", "grade", "class")
 DIGIT_FIELDS = {"birth_date", "mobile", "phone"}
+_XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+_EXCEL_FONT = "맑은 고딕"
+_EXCEL_HEADER_FILL = PatternFill(fill_type="solid", fgColor="D9D9D9")
+_EXCEL_THIN = Side(style="thin", color="B0B0B0")
+_FILE_UNSAFE_RE = re.compile(r'[\\/:*?"<>|]+')
 
 _ORG_DIV_RE = re.compile(r"^([0-9]{1,2})-([0-9]{1,2})-([0-9]{1,3})$")
 _ORG_UNIT_RE = re.compile(r"^([0-9]+)(부|학년|반)$")
@@ -156,19 +165,102 @@ _STYLE = """
 @keyframes member-chat-spin {
     to { transform: rotate(360deg); }
 }
-.tree-section {
-    margin: 0.15rem 0 0.2rem;
-    padding: 0.22rem 0 0;
-    border-top: 2px solid rgba(128, 128, 128, 0.55);
+.search-section-label {
+    margin: 0 !important;
+    padding: 0;
     font-size: 1rem;
     font-weight: 700;
     line-height: 1.2;
+    white-space: nowrap !important;
 }
-[data-testid="stElementContainer"]:has(.tree-section) {
-    margin-bottom: 0.1rem;
+[data-testid="stHorizontalBlock"]:has(.search-section-label) {
+    align-items: center !important;
+    border-top: 2px solid rgba(128, 128, 128, 0.55);
+    margin: 0.15rem 0 0.45rem;
+    padding-top: 0.22rem;
+    gap: 0.45rem;
+    flex-wrap: nowrap !important;
 }
-[data-testid="stElementContainer"]:has(.tree-section) [data-testid="stMarkdownContainer"] {
+[data-testid="stHorizontalBlock"]:has(.search-section-label) [data-testid="stMarkdownContainer"] {
     margin-bottom: 0;
+}
+[data-testid="stColumn"]:has(.search-section-label) {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 2.8rem !important;
+}
+[data-testid="stColumn"]:has(.st-key-search_student_excel),
+[data-testid="stColumn"]:has(.st-key-search_teacher_excel) {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 3.4rem !important;
+}
+[data-testid="stColumn"]:has(.st-key-search_student_excel) [data-testid="stVerticalBlock"],
+[data-testid="stColumn"]:has(.st-key-search_teacher_excel) [data-testid="stVerticalBlock"] {
+    gap: 0 !important;
+    justify-content: center !important;
+}
+[data-testid="stColumn"]:has(.st-key-search_student_excel) [data-testid="stElementContainer"],
+[data-testid="stColumn"]:has(.st-key-search_teacher_excel) [data-testid="stElementContainer"],
+[data-testid="stColumn"]:has(.search-section-label) [data-testid="stElementContainer"] {
+    margin: 0 !important;
+    padding: 0 !important;
+}
+[data-testid="stHorizontalBlock"]:has(.search-section-label) [data-testid="stDownloadButton"] {
+    display: flex !important;
+    align-items: center !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+[data-testid="stHorizontalBlock"]:has(.search-section-label) [data-testid="stDownloadButton"] button {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 1.55rem !important;
+    min-height: 1.55rem !important;
+    max-height: 1.55rem !important;
+    padding: 0 0.45rem !important;
+    border-radius: 4px;
+    line-height: 1 !important;
+}
+[data-testid="stHorizontalBlock"]:has(.search-section-label) [data-testid="stDownloadButton"] button p,
+[data-testid="stHorizontalBlock"]:has(.search-section-label) [data-testid="stDownloadButton"] p {
+    margin: 0 !important;
+    padding: 0 !important;
+    font-size: 0.78rem !important;
+    font-weight: 700;
+    line-height: 1 !important;
+}
+@media (max-width: 768px) {
+    [data-testid="stHorizontalBlock"]:has(.search-section-label) {
+        flex-wrap: nowrap !important;
+        gap: 0.28rem;
+    }
+    [data-testid="stHorizontalBlock"]:has(.search-section-label) > [data-testid="stColumn"] {
+        flex-grow: 0 !important;
+        flex-shrink: 1 !important;
+        min-width: 0 !important;
+    }
+    [data-testid="stHorizontalBlock"]:has(.search-section-label) > [data-testid="stColumn"]:has(.search-section-label) {
+        flex: 0 0 auto !important;
+        flex-shrink: 0 !important;
+        width: auto !important;
+        min-width: max-content !important;
+        max-width: none !important;
+    }
+    [data-testid="stHorizontalBlock"]:has(.search-section-label) > [data-testid="stColumn"]:has(.st-key-search_student_excel),
+    [data-testid="stHorizontalBlock"]:has(.search-section-label) > [data-testid="stColumn"]:has(.st-key-search_teacher_excel) {
+        flex: 0 0 auto !important;
+        flex-shrink: 0 !important;
+        width: auto !important;
+        min-width: 3.2rem !important;
+        max-width: none !important;
+    }
+    [data-testid="stHorizontalBlock"]:has(.search-section-label) > [data-testid="stColumn"]:last-child {
+        display: none !important;
+    }
 }
 </style>
 """
@@ -282,8 +374,88 @@ def _search(rows: list[dict], query: str, columns: tuple) -> list[dict]:
     return [row for row in rows if all(_matches(row, term, fields) for term in terms)]
 
 
-def _section(title: str) -> None:
-    st.markdown(f'<p class="tree-section">{title}</p>', unsafe_allow_html=True)
+def _display_rows(rows: list[dict], columns: tuple) -> list[dict]:
+    """테이블에 넘기는 표시 행. 엑셀도 같은 값·열 이름을 쓴다."""
+    return [{name: _text(row.get(key)) for key, name, _width in columns} for row in rows]
+
+
+def _excel_file_name(title: str, year: int, query: str) -> str:
+    """화면 검색어를 파일 이름에 남겨, 받은 엑셀이 어떤 목록인지 알 수 있게 한다."""
+    parts = [title.replace(" ", ""), str(int(year))]
+    term = _FILE_UNSAFE_RE.sub("", query).strip()
+    if term:
+        parts.append(term[:40])
+    return "_".join(parts) + ".xlsx"
+
+
+def _search_xlsx(rows: list[dict], columns: tuple, title: str) -> bytes:
+    """테이블에 넘기는 표시 행·열 순서 그대로 엑셀을 만든다."""
+    display = _display_rows(rows, columns)
+    labels = [name for _key, name, _width in columns]
+    left_labels = {name for key, name, _width in columns if key in LEFT_ALIGNED}
+    widths = {name: width for _key, name, width in columns}
+    book = Workbook()
+    sheet = book.active
+    sheet.title = title
+    header_font = Font(name=_EXCEL_FONT, size=10, bold=True)
+    body_font = Font(name=_EXCEL_FONT, size=10)
+    center = Alignment(horizontal="center", vertical="center")
+    left = Alignment(horizontal="left", vertical="center")
+    border = Border(
+        left=_EXCEL_THIN,
+        right=_EXCEL_THIN,
+        top=_EXCEL_THIN,
+        bottom=_EXCEL_THIN,
+    )
+    for col, label in enumerate(labels, start=1):
+        cell = sheet.cell(row=1, column=col, value=label)
+        cell.font = header_font
+        cell.fill = _EXCEL_HEADER_FILL
+        cell.alignment = center
+        cell.border = border
+    for index, item in enumerate(display, start=2):
+        for col, label in enumerate(labels, start=1):
+            value = item[label]
+            cell = sheet.cell(row=index, column=col, value=value if value != "" else None)
+            cell.font = body_font
+            cell.alignment = left if label in left_labels else center
+            cell.border = border
+            cell.number_format = "@"
+    for col, label in enumerate(labels, start=1):
+        sheet.column_dimensions[get_column_letter(col)].width = max(8, round(widths[label] / 8))
+    last_row = max(1, len(display) + 1)
+    sheet.auto_filter.ref = f"A1:{get_column_letter(len(labels))}{last_row}"
+    sheet.freeze_panes = "A2"
+    sheet.row_dimensions[1].height = 20
+    buffer = BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
+def _section_header(
+    scope: str,
+    title: str,
+    year: int,
+    query: str,
+    rows: list[dict],
+    columns: tuple,
+) -> None:
+    """제목 옆에 엑셀 버튼을 두고, 테이블과 같은 목록을 받게 한다."""
+    title_col, excel_col, _ = st.columns([0.9, 0.5, 5], vertical_alignment="center")
+    with title_col:
+        st.markdown(f'<p class="search-section-label">{title}</p>', unsafe_allow_html=True)
+    with excel_col:
+        can_download = bool(rows)
+        st.download_button(
+            "엑셀",
+            data=_search_xlsx(rows, columns, title) if can_download else b"",
+            file_name=_excel_file_name(title, year, query),
+            mime=_XLSX_MIME,
+            key=f"search_{scope}_excel",
+            disabled=not can_download,
+            help="테이블에 보이는 순서대로 엑셀을 받습니다.",
+            width="content",
+        )
 
 
 def _submit_search(scope: str) -> None:
@@ -300,12 +472,15 @@ def _render_search(
     rows: list[dict],
     columns: tuple,
 ) -> None:
-    _section(title)
     input_key = f"search_{scope}_input"
     query_key = f"search_{scope}_query"
     # 다른 탭에 다녀오면 입력 칸 값이 사라지므로 마지막 검색어로 되살린다.
     if input_key not in st.session_state:
         st.session_state[input_key] = st.session_state.get(query_key, "")
+
+    query = st.session_state.get(query_key, "")
+    found = _search(rows, query, columns)
+    _section_header(scope, title, year, query, found, columns)
 
     with st.form(f"search_{scope}_form", border=False):
         input_col, button_col, _ = st.columns([3, 0.8, 2.2], vertical_alignment="bottom")
@@ -320,8 +495,6 @@ def _render_search(
                 args=(scope,),
             )
 
-    query = st.session_state.get(query_key, "")
-    found = _search(rows, query, columns)
     if not rows:
         st.info(f"{year}년 {title}가 없습니다.")
         return
@@ -331,7 +504,7 @@ def _render_search(
 
     st.caption(f"검색 결과 {len(found)}건 (전체 {len(rows)}건)" if query else f"전체 {len(rows)}건")
     st.dataframe(
-        [{name: _text(row.get(key)) for key, name, _width in columns} for row in found],
+        _display_rows(found, columns),
         hide_index=True,
         width="stretch",
         height=GRID_ROW_HEIGHT * (min(len(found), VISIBLE_ROWS) + 1) + 3,
