@@ -262,6 +262,38 @@ _STYLE = """
     [data-testid="stHorizontalBlock"]:has(.search-section-label) > [data-testid="stColumn"]:last-child {
         display: none !important;
     }
+    [data-testid="stForm"]:has(.st-key-search_student_input) [data-testid="stHorizontalBlock"],
+    [data-testid="stForm"]:has(.st-key-search_teacher_input) [data-testid="stHorizontalBlock"] {
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 0.4rem !important;
+    }
+    [data-testid="stForm"]:has(.st-key-search_student_input) [data-testid="stHorizontalBlock"] > [data-testid="stColumn"],
+    [data-testid="stForm"]:has(.st-key-search_teacher_input) [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+        min-width: 0 !important;
+        max-width: none !important;
+    }
+    [data-testid="stColumn"]:has(.st-key-search_student_input),
+    [data-testid="stColumn"]:has(.st-key-search_teacher_input) {
+        flex: 1 1 auto !important;
+        width: auto !important;
+    }
+    [data-testid="stColumn"]:has(.st-key-search_student_btn),
+    [data-testid="stColumn"]:has(.st-key-search_teacher_btn) {
+        flex: 0 0 4.4rem !important;
+        width: 4.4rem !important;
+        min-width: 4.4rem !important;
+    }
+    [data-testid="stForm"]:has(.st-key-search_student_input) [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child,
+    [data-testid="stForm"]:has(.st-key-search_teacher_input) [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {
+        display: none !important;
+    }
+    [data-testid="stColumn"]:has(.st-key-search_student_input) [data-testid="stTextInput"],
+    [data-testid="stColumn"]:has(.st-key-search_teacher_input) [data-testid="stTextInput"],
+    [data-testid="stColumn"]:has(.st-key-search_student_btn) button,
+    [data-testid="stColumn"]:has(.st-key-search_teacher_btn) button {
+        width: 100% !important;
+    }
 }
 [data-testid="stElementContainer"]:has(iframe[srcdoc*="srnch-search-suggest"]) {
     display: none !important;

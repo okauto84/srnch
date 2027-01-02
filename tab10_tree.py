@@ -2027,17 +2027,26 @@ def render(*, force_refresh: bool = False) -> None:
         .st-key-tree_dept_query {
             width: 7.2rem !important;
             max-width: 7.2rem !important;
-            margin: 0.12rem 0 0.18rem !important;
+            margin: 0.08rem 0 0.1rem !important;
         }
-        .st-key-tree_dept_query [data-testid="stTextInput"] {
+        .st-key-tree_dept_query [data-testid="stTextInput"],
+        .st-key-tree_dept_query [data-testid="stTextInputRootElement"],
+        .st-key-tree_dept_query .react-aria-TextField {
             width: 7.2rem !important;
+            height: 1.25rem !important;
+            min-height: 1.25rem !important;
+            max-height: 1.25rem !important;
         }
         .st-key-tree_dept_query input {
-            height: 1.35rem !important;
-            min-height: 1.35rem !important;
-            padding: 0.08rem 0.38rem !important;
-            font-size: 0.74rem !important;
-            line-height: 1.2 !important;
+            height: 1.25rem !important;
+            min-height: 1.25rem !important;
+            max-height: 1.25rem !important;
+            padding: 0.04rem 0.32rem !important;
+            font-size: 0.72rem !important;
+            line-height: 1.15 !important;
+        }
+        [data-testid="stForm"]:has(.st-key-tree_dept_query) [data-testid="stVerticalBlock"] {
+            gap: 0 !important;
         }
         .st-key-tree_dept_find_btn {
             display: none !important;

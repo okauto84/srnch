@@ -1101,6 +1101,51 @@ def render() -> None:
             [data-testid="stHorizontalBlock"]:has(.data-filter-label) > [data-testid="stColumn"]:last-child {
                 display: none !important;
             }
+            [data-testid="stHorizontalBlock"]:has(.st-key-teacher_input_year),
+            [data-testid="stHorizontalBlock"]:has(.st-key-teacher_input_birth_date) {
+                flex-wrap: wrap !important;
+                gap: 0.45rem 0.5rem !important;
+            }
+            [data-testid="stHorizontalBlock"]:has(.st-key-teacher_input_year) > [data-testid="stColumn"],
+            [data-testid="stHorizontalBlock"]:has(.st-key-teacher_input_birth_date) > [data-testid="stColumn"] {
+                min-width: 0 !important;
+                max-width: none !important;
+            }
+            [data-testid="stColumn"]:has(.st-key-teacher_input_year),
+            [data-testid="stColumn"]:has(.st-key-teacher_input_birth_date),
+            [data-testid="stColumn"]:has(.st-key-teacher_input_address) {
+                flex: 1 1 100% !important;
+                width: 100% !important;
+            }
+            [data-testid="stColumn"]:has(.st-key-teacher_input_part),
+            [data-testid="stColumn"]:has(.st-key-teacher_input_grade),
+            [data-testid="stColumn"]:has(.st-key-teacher_input_class),
+            [data-testid="stColumn"]:has(.st-key-teacher_input_type),
+            [data-testid="stColumn"]:has(.st-key-teacher_input_type2),
+            [data-testid="stColumn"]:has(.st-key-teacher_input_type3) {
+                flex: 1 1 calc((100% - 1rem) / 3) !important;
+                width: calc((100% - 1rem) / 3) !important;
+            }
+            [data-testid="stColumn"]:has(.st-key-teacher_input_name),
+            [data-testid="stColumn"]:has(.st-key-teacher_input_phone),
+            [data-testid="stColumn"]:has(.st-key-teacher_save_btn),
+            [data-testid="stColumn"]:has(.st-key-teacher_delete_btn) {
+                flex: 1 1 calc((100% - 0.5rem) / 2) !important;
+                width: calc((100% - 0.5rem) / 2) !important;
+            }
+            [data-testid="stColumn"]:has(.st-key-teacher_input_year) [data-testid="stTextInput"],
+            [data-testid="stColumn"]:has(.st-key-teacher_input_part) [data-testid="stTextInput"],
+            [data-testid="stColumn"]:has(.st-key-teacher_input_grade) [data-testid="stTextInput"],
+            [data-testid="stColumn"]:has(.st-key-teacher_input_class) [data-testid="stTextInput"],
+            [data-testid="stColumn"]:has(.st-key-teacher_input_name) [data-testid="stTextInput"],
+            [data-testid="stColumn"]:has(.st-key-teacher_input_phone) [data-testid="stTextInput"],
+            [data-testid="stColumn"]:has(.st-key-teacher_input_type) [data-testid="stSelectbox"],
+            [data-testid="stColumn"]:has(.st-key-teacher_input_type2) [data-testid="stTextInput"],
+            [data-testid="stColumn"]:has(.st-key-teacher_input_type3) [data-testid="stTextInput"],
+            [data-testid="stColumn"]:has(.st-key-teacher_input_birth_date) [data-testid="stTextInput"],
+            [data-testid="stColumn"]:has(.st-key-teacher_input_address) [data-testid="stTextInput"] {
+                width: 100% !important;
+            }
         }
         </style>
         """,
