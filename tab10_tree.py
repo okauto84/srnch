@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 from pathlib import Path
 from urllib.parse import quote
@@ -76,7 +77,22 @@ def _as_int(value: object) -> int | None:
         return None
 
 
-def _member_html(row: dict, *, photos: bool = False) -> str:
+def _text(value: object) -> str:
+    return "" if value is None else str(value).strip()
+
+
+def _member_focus_id(row: dict) -> str:
+    """트리에서 학생 줄을 찾을 때 쓰는 값."""
+    member_id = _text(row.get("id"))
+    if member_id:
+        return member_id
+    name = _text(row.get("name"))
+    mark = _text(row.get("name_distinct"))
+    part, grade, klass = _org_key(row)
+    return f"{name}{mark}-{part}-{grade}-{klass}"
+
+
+def _member_html(row: dict, *, photos: bool = False, focused: bool = False) -> str:
     """부서 학생 한 줄. 남학생은 파란색, 여학생은 핑크색이다.
 
     이름 옆에는 등급(level)을 작은 괄호 글자로 두고, photos면 그 옆에 학생 사진을 둔다.
@@ -102,7 +118,9 @@ def _member_html(row: dict, *, photos: bool = False) -> str:
         tone = " tree-member-male"
     elif gender == "여":
         tone = " tree-member-female"
-    return f'<p class="tree-member{tone}">{text}</p>'
+    focus = " tree-member-focus" if focused else ""
+    member_id = html.escape(_member_focus_id(row))
+    return f'<p class="tree-member{tone}{focus}" id="tree-member-{member_id}">{text}</p>'
 
 
 UNASSIGNED_CLASS = 10_000
@@ -281,6 +299,308 @@ def _section_controls(
     return _list_state(scope, fold, unfold)
 
 
+def _dept_suggest_items(rows: list[dict]) -> list[dict]:
+    """부서 자동완성 팁에 쓸 학생 이름과 표시 정보."""
+    items: list[dict] = []
+    for row in rows:
+        name = _text(row.get("name"))
+        if not name:
+            continue
+        distinct = _text(row.get("name_distinct"))
+        display = f"{name}{distinct}"
+        div = _text(row.get("children_group_div"))
+        title = f"{display}({div})" if div else display
+        details = [
+            _text(row.get("gender")),
+            f"{_text(row.get('part'))}부" if _text(row.get("part")) else "",
+            f"{_text(row.get('grade'))}학년" if _text(row.get("grade")) else "",
+            f"{_text(row.get('class'))}반" if _text(row.get("class")) else "",
+            f"담임 {_text(row.get('teacher_name'))}" if _text(row.get("teacher_name")) else "",
+            _text(row.get("mobile")),
+        ]
+        items.append(
+            {
+                "name": name,
+                "full": display,
+                "query": display,
+                "title": title,
+                "detail": " · ".join(part for part in details if part),
+                "focus": _member_focus_id(row),
+            }
+        )
+    return items
+
+
+def _dept_query_matches(rows: list[dict], query: str) -> list[dict]:
+    """입력한 이름과 같은 부서 학생. 트리에서는 이름이 같을 때만 찾는다."""
+    q = query.strip().lower()
+    if not q:
+        return []
+    found: list[dict] = []
+    for row in rows:
+        name = _text(row.get("name"))
+        full = f"{name}{_text(row.get('name_distinct'))}"
+        if full.lower() == q or name.lower() == q:
+            found.append(row)
+    return found
+
+
+def _dept_focus_places(
+    rows: list[dict],
+    homerooms: list[dict],
+    matches: list[dict],
+) -> tuple[set[tuple[int, int, int]], bool]:
+    """찾은 학생이 들어 있는 부·학년·반과 미배정 여부."""
+    if not matches:
+        return set(), False
+    wanted = {_member_focus_id(row) for row in matches}
+    tree, loose = _group_rows(rows, homerooms)
+    places: set[tuple[int, int, int]] = set()
+    for part, grades in tree.items():
+        for grade, classes in grades.items():
+            for klass, members in classes.items():
+                if any(_member_focus_id(member) in wanted for member in members):
+                    places.add((part, grade, klass))
+    loose_hit = any(_member_focus_id(member) in wanted for member in loose)
+    return places, loose_hit
+
+
+_DEPT_SUGGEST_JS = r"""
+(function () {
+  const VERSION = "2";
+  if (window.__srnchDeptSuggestVersion === VERSION && window.__srnchDeptSuggestInstall) return;
+  window.__srnchDeptSuggestVersion = VERSION;
+  const MAX_TIPS = 12;
+  const BOX_ID = "srnch-dept-suggest-box";
+
+  function findInput() {
+    return document.querySelector('input[aria-label="부서 학생 찾기"]')
+      || Array.from(document.querySelectorAll("input")).find((el) =>
+        (el.getAttribute("placeholder") || "") === "이름"
+      );
+  }
+
+  function ensureBox() {
+    let box = document.getElementById(BOX_ID);
+    if (box) return box;
+    box = document.createElement("div");
+    box.id = BOX_ID;
+    box.setAttribute("role", "listbox");
+    box.style.cssText = [
+      "display:none",
+      "position:fixed",
+      "z-index:10050",
+      "max-height:16.5rem",
+      "overflow:auto",
+      "margin:0",
+      "padding:0.2rem 0",
+      "border:1px solid rgba(128,128,128,0.35)",
+      "border-radius:6px",
+      "background:var(--background-color, #fff)",
+      "color:var(--text-color, #111)",
+      "box-shadow:0 6px 18px rgba(0,0,0,0.14)",
+      "font-size:0.86rem",
+      "line-height:1.3",
+    ].join(";");
+    document.body.appendChild(box);
+    return box;
+  }
+
+  function hideBox() {
+    const box = document.getElementById(BOX_ID);
+    if (box) box.style.display = "none";
+  }
+
+  function placeBox(input, box) {
+    const rect = input.getBoundingClientRect();
+    box.style.left = rect.left + "px";
+    box.style.top = (rect.bottom + 4) + "px";
+    box.style.width = Math.max(rect.width, 240) + "px";
+  }
+
+  function matches(item, query) {
+    const q = query.trim().toLowerCase();
+    if (!q) return false;
+    return item.name.toLowerCase().startsWith(q) || item.full.toLowerCase().startsWith(q);
+  }
+
+  function setInputValue(input, value) {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+    setter.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function highlight(box, index) {
+    const items = Array.from(box.querySelectorAll('[role="option"]'));
+    if (!items.length) return;
+    const next = (index + items.length) % items.length;
+    items.forEach((item, i) => {
+      item.style.background = i === next ? "rgba(128,128,128,0.16)" : "transparent";
+    });
+    box.dataset.active = String(next);
+  }
+
+  function renderTips(input) {
+    const box = ensureBox();
+    const query = (input.value || "").trim();
+    const rows = window.__srnchDeptSuggest || [];
+    const found = rows.filter((item) => matches(item, query));
+    if (!query || !found.length) {
+      hideBox();
+      return;
+    }
+    const shown = found.slice(0, MAX_TIPS);
+    box.innerHTML = "";
+    shown.forEach((row, index) => {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.setAttribute("role", "option");
+      item.dataset.index = String(index);
+      item.style.cssText = [
+        "display:block",
+        "width:100%",
+        "margin:0",
+        "padding:0.42rem 0.7rem",
+        "border:0",
+        "background:transparent",
+        "color:inherit",
+        "text-align:left",
+        "cursor:pointer",
+      ].join(";");
+      const title = document.createElement("div");
+      title.textContent = row.title;
+      title.style.fontWeight = "700";
+      item.appendChild(title);
+      if (row.detail) {
+        const detail = document.createElement("div");
+        detail.textContent = row.detail;
+        detail.style.cssText = "margin-top:0.08rem;font-size:0.76rem;opacity:0.75;";
+        item.appendChild(detail);
+      }
+      item.addEventListener("mousedown", (event) => event.preventDefault());
+      item.addEventListener("mouseenter", () => highlight(box, index));
+      item.addEventListener("click", () => {
+        setInputValue(input, row.query);
+        hideBox();
+        const form = input.closest('[data-testid="stForm"]');
+        const button = form && form.querySelector("button");
+        if (button) button.click();
+      });
+      box.appendChild(item);
+    });
+    if (found.length > shown.length) {
+      const more = document.createElement("div");
+      more.textContent = "외 " + (found.length - shown.length) + "명";
+      more.style.cssText = "padding:0.28rem 0.7rem 0.4rem;font-size:0.74rem;opacity:0.7;";
+      box.appendChild(more);
+    }
+    box.dataset.active = "0";
+    placeBox(input, box);
+    box.style.display = "block";
+    highlight(box, 0);
+  }
+
+  function bind(input) {
+    if (input.dataset.srnchDeptSuggestBound === "1") return;
+    input.dataset.srnchDeptSuggestBound = "1";
+    input.setAttribute("autocomplete", "off");
+    const refresh = () => renderTips(input);
+    input.addEventListener("input", refresh);
+    input.addEventListener("compositionupdate", refresh);
+    input.addEventListener("compositionend", refresh);
+    input.addEventListener("focus", refresh);
+    input.addEventListener("blur", () => {
+      window.setTimeout(() => {
+        if (document.activeElement !== input) hideBox();
+      }, 120);
+    });
+    input.addEventListener("keydown", (event) => {
+      const box = document.getElementById(BOX_ID);
+      if (!box || box.style.display === "none") return;
+      const items = Array.from(box.querySelectorAll('[role="option"]'));
+      if (!items.length) return;
+      const current = Number(box.dataset.active || "0");
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        highlight(box, current + 1);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        highlight(box, current - 1);
+      } else if (event.key === "Enter" && items[current]) {
+        event.preventDefault();
+        event.stopPropagation();
+        items[current].click();
+      } else if (event.key === "Escape") {
+        hideBox();
+      }
+    });
+  }
+
+  function install(attempt) {
+    const input = findInput();
+    if (!input) {
+      if ((attempt || 0) < 40) window.requestAnimationFrame(() => install((attempt || 0) + 1));
+      return;
+    }
+    bind(input);
+    const box = ensureBox();
+    if (!box.dataset.srnchBound) {
+      box.dataset.srnchBound = "1";
+      window.addEventListener("resize", () => {
+        const current = findInput();
+        if (current && box.style.display !== "none") placeBox(current, box);
+      });
+      document.addEventListener("scroll", () => {
+        const current = findInput();
+        if (current && box.style.display !== "none") placeBox(current, box);
+      }, true);
+    }
+  }
+
+  window.__srnchDeptSuggestInstall = install;
+  install();
+})();
+"""
+
+
+def _render_dept_autocomplete(rows: list[dict], focus_id: str = "") -> None:
+    """부서 입력 칸에 글자마다 같은 이름 정보를 팁으로 보여 준다."""
+    payload = json.dumps(_dept_suggest_items(rows), ensure_ascii=False).replace("<", "\\u003c")
+    script = json.dumps(_DEPT_SUGGEST_JS)
+    focus = json.dumps(focus_id)
+    st.iframe(
+        """
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>srnch-dept-suggest</title></head>
+<body>
+<script>
+(function () {
+  const host = window.parent;
+  host.__srnchDeptSuggest = __PAYLOAD__;
+  if (host.__srnchDeptSuggestVersion !== "2") {
+    const script = host.document.createElement("script");
+    script.textContent = __SCRIPT__;
+    host.document.body.appendChild(script);
+  }
+  if (host.__srnchDeptSuggestInstall) host.__srnchDeptSuggestInstall();
+  const focusId = __FOCUS__;
+  if (focusId) {
+    window.setTimeout(() => {
+      const target = host.document.getElementById("tree-member-" + focusId);
+      if (target) target.scrollIntoView({ block: "center", behavior: "smooth" });
+    }, 250);
+  }
+})();
+</script>
+</body>
+</html>
+        """.replace("__PAYLOAD__", payload).replace("__SCRIPT__", script).replace("__FOCUS__", focus),
+        height=1,
+    )
+
+
 def _render_tree(
     rows: list[dict],
     homerooms: list[dict],
@@ -289,44 +609,65 @@ def _render_tree(
     generation: int,
     teacher_photos: bool = False,
     student_photos: bool = False,
+    focus_ids: set[str] | None = None,
+    focus_places: set[tuple[int, int, int]] | None = None,
+    focus_loose: bool = False,
+    focus_token: str = "",
 ) -> None:
     tree, loose = _group_rows(rows, homerooms)
+    focused = focus_ids or set()
+    places = focus_places or set()
+    token = focus_token or "none"
     for part in sorted(tree):
         grades = tree[part]
         part_count = sum(len(members) for classes in grades.values() for members in classes.values())
+        part_open = opened or any(place[0] == part for place in places)
         with st.expander(
             f"유년{part}부 · ({part_count}명)",
-            expanded=opened,
-            key=f"tree_part_{generation}_{part}",
+            expanded=part_open,
+            key=f"tree_part_{generation}_{token}_{part}",
         ):
             for grade in sorted(grades):
                 classes = grades[grade]
                 grade_count = sum(len(members) for members in classes.values())
+                grade_open = opened or any(place[0] == part and place[1] == grade for place in places)
                 with st.expander(
                     f"{grade}학년 · ({grade_count}명)",
-                    expanded=opened,
-                    key=f"tree_grade_{generation}_{part}_{grade}",
+                    expanded=grade_open,
+                    key=f"tree_grade_{generation}_{token}_{part}_{grade}",
                 ):
                     for klass in sorted(classes):
                         members = classes[klass]
+                        class_open = opened or (part, grade, klass) in places
                         with st.expander(
                             _class_label(members, klass, photos=teacher_photos),
-                            expanded=opened,
-                            key=f"tree_class_{generation}_{part}_{grade}_{klass}",
+                            expanded=class_open,
+                            key=f"tree_class_{generation}_{token}_{part}_{grade}_{klass}",
                         ):
                             for member in members:
                                 st.markdown(
-                                    _member_html(member, photos=student_photos),
+                                    _member_html(
+                                        member,
+                                        photos=student_photos,
+                                        focused=_member_focus_id(member) in focused,
+                                    ),
                                     unsafe_allow_html=True,
                                 )
     if loose:
         with st.expander(
             f"미배정 · ({len(loose)}명)",
-            expanded=opened,
-            key=f"tree_loose_{generation}",
+            expanded=opened or focus_loose,
+            key=f"tree_loose_{generation}_{token}",
         ):
             for member in loose:
-                st.markdown(_member_html(member, photos=student_photos), unsafe_allow_html=True)
+                st.markdown(
+                    _member_html(
+                        member,
+                        photos=student_photos,
+                        focused=_member_focus_id(member) in focused,
+                    ),
+                    unsafe_allow_html=True,
+                )
 
 
 def _same_year(value: object, year: int) -> bool:
@@ -1678,6 +2019,46 @@ def render(*, force_refresh: bool = False) -> None:
         }
         p.tree-member-male { color: #1565c0 !important; }
         p.tree-member-female { color: #e23d84 !important; }
+        p.tree-member-focus {
+            background: rgba(255, 213, 79, 0.5);
+            border-radius: 4px;
+            padding: 0.08rem 0.28rem;
+        }
+        .st-key-tree_dept_query {
+            width: 7.2rem !important;
+            max-width: 7.2rem !important;
+            margin: 0.12rem 0 0.18rem !important;
+        }
+        .st-key-tree_dept_query [data-testid="stTextInput"] {
+            width: 7.2rem !important;
+        }
+        .st-key-tree_dept_query input {
+            height: 1.35rem !important;
+            min-height: 1.35rem !important;
+            padding: 0.08rem 0.38rem !important;
+            font-size: 0.74rem !important;
+            line-height: 1.2 !important;
+        }
+        .st-key-tree_dept_find_btn {
+            display: none !important;
+            height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+        [data-testid="stForm"]:has(.st-key-tree_dept_query) {
+            border: 0 !important;
+            padding: 0 !important;
+            gap: 0 !important;
+        }
+        [data-testid="stElementContainer"]:has(.st-key-tree_dept_query) {
+            margin-bottom: 0.1rem !important;
+        }
+        [data-testid="stElementContainer"]:has(iframe[srcdoc*="srnch-dept-suggest"]) {
+            display: none !important;
+            height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }
         .tree-section-label {
             display: block !important;
             height: auto;
@@ -1934,6 +2315,18 @@ def render(*, force_refresh: bool = False) -> None:
     opened, generation = _section_controls("부서", "dept")
     dept_teacher_photos = bool(st.session_state.get("tree_dept_teacher_photos"))
     dept_student_photos = bool(st.session_state.get("tree_dept_student_photos"))
+    with st.form("tree_dept_find", border=False, enter_to_submit=True):
+        dept_query = st.text_input(
+            "부서 학생 찾기",
+            key="tree_dept_query",
+            placeholder="이름",
+            label_visibility="collapsed",
+        )
+        st.form_submit_button("찾기", key="tree_dept_find_btn")
+    matches = _dept_query_matches(rows, dept_query)
+    focus_ids = {_member_focus_id(row) for row in matches}
+    focus_places, focus_loose = _dept_focus_places(rows, homerooms, matches)
+    _render_dept_autocomplete(rows, next(iter(focus_ids), "") if len(matches) == 1 else "")
     st.caption(f"총 {len(rows)}건")
     tree, loose = _group_rows(rows, homerooms)
     if not tree and not loose:
@@ -1946,6 +2339,10 @@ def render(*, force_refresh: bool = False) -> None:
             generation=generation,
             teacher_photos=dept_teacher_photos,
             student_photos=dept_student_photos,
+            focus_ids=focus_ids,
+            focus_places=focus_places,
+            focus_loose=focus_loose,
+            focus_token=dept_query.strip(),
         )
     staff_opened, staff_generation = _section_controls("운영단", "staff", next_section=True, students=False)
     staff_photos = bool(st.session_state.get("tree_staff_teacher_photos"))

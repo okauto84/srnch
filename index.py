@@ -27,6 +27,12 @@ st.markdown(
         padding-bottom: 1.5rem;
         max-width: 100%;
     }
+    [data-testid="stMarkdownContainer"] p.app-title {
+        margin: 0 0 0.35rem !important;
+        font-size: 1.35rem !important;
+        font-weight: 700 !important;
+        line-height: 1.25 !important;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -63,7 +69,7 @@ def _admin_password_ok(scope: str) -> bool:
 
 
 # 상단 메뉴바: 왼쪽 제목
-st.markdown("### 새꿈이")
+st.markdown('<p class="app-title">새꿈이</p>', unsafe_allow_html=True)
 
 # 메뉴 탭 + 하단 콘텐츠 영역
 # 조직도·반 현황 탭을 고르면 다시 실행해 DB에서 members를 다시 읽는다.
