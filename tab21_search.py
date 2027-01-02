@@ -41,7 +41,7 @@ STUDENT_COLUMNS = (
     ("level", "등급", 56),
     ("teacher_name", "담임 선생님", 110),
     ("birth_date", "생년월일", 110),
-    ("mobile", "휴대전화", 130),
+    ("phone", "휴대전화", 130),
     ("family", "가족", 220),
     ("jibeon_address", "지번주소", 280),
 )
@@ -59,7 +59,7 @@ TEACHER_COLUMNS = (
 )
 LEFT_ALIGNED = {"family", "jibeon_address"}
 ORG_FIELDS = ("part", "grade", "class")
-DIGIT_FIELDS = {"birth_date", "mobile", "phone"}
+DIGIT_FIELDS = {"birth_date", "phone"}
 _XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 _EXCEL_FONT = "맑은 고딕"
 _EXCEL_HEADER_FILL = PatternFill(fill_type="solid", fgColor="D9D9D9")
@@ -102,7 +102,7 @@ PRE_PROMPT = """# 역할
 - gender: 성별
 - level: 등급
 - teacher_name: 담임 선생님 이름
-- mobile: 휴대전화
+- phone: 휴대전화
 - family: 가족 이름 목록
 - jibeon_address: 지번주소
 
@@ -498,7 +498,7 @@ def _student_suggest_items(rows: list[dict]) -> list[dict]:
             _text(row.get("gender")),
             *_suggest_org_parts(row),
             f"담임 {_text(row.get('teacher_name'))}" if _text(row.get("teacher_name")) else "",
-            _text(row.get("mobile")),
+            _text(row.get("phone")),
         ]
         items.append(
             {

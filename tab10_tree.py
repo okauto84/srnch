@@ -43,16 +43,15 @@ PRE_PROMPT = """# 역할
 - 담임은 staff에 없다. 담임은 members의 teacher_name과 teachers를 본다.
 
 # 필드
-- members 각 행은 부서 학생이다. srnch_members의 모든 컬럼을 포함한다.
+- members 각 행은 부서 학생이다. srnch_members의 컬럼을 포함한다.
 - year와 part-grade-class로 만든 조직 키 기준으로 조인한 srnch_teacher 행은 teachers 배열에 모두 넣는다.
 - teacher_name은 조인된 담임 이름을 이어 붙인 표시용 값이다.
 - name: 회원 이름
 - name_distinct: 동명이인 구분 한 글자. 없으면 빈 문자열
 - gender: 성별
-- mobile: 학생 휴대전화
+- phone: 학생 휴대전화
 - part, grade, class: 부, 학년, 반 숫자. 예: 2, 2, 11
 - children_group_div: part-grade-class를 이은 표시 값. 예: `2-2-11`
-- children_group: "유년-유년2부-2학년-11반" 형태의 조직 경로.
 - staff 각 행은 운영단이다. 기준 연도가 같고 유형1이 담임이 아닌 전체 행이다.
 - staff.teacher_name: 운영단 이름
 - staff.member_type1: 유형1. 기섬부, 행정팀, 찬양팀, 새친구팀, 사랑팀 등
@@ -100,7 +99,7 @@ def _member_html(row: dict, *, photos: bool = False, focused: bool = False) -> s
     name = str(row.get("name") or "").strip()
     mark = str(row.get("name_distinct") or "").strip()
     gender = str(row.get("gender") or "").strip()
-    phone = str(row.get("mobile") or row.get("phone") or "").strip()
+    phone = str(row.get("phone") or "").strip()
     level_raw = row.get("level")
     level = "" if level_raw is None else str(level_raw).strip()
     label = f"{name}{mark}" or "(이름 없음)"
@@ -316,7 +315,7 @@ def _dept_suggest_items(rows: list[dict]) -> list[dict]:
             f"{_text(row.get('grade'))}학년" if _text(row.get("grade")) else "",
             f"{_text(row.get('class'))}반" if _text(row.get("class")) else "",
             f"담임 {_text(row.get('teacher_name'))}" if _text(row.get("teacher_name")) else "",
-            _text(row.get("mobile")),
+            _text(row.get("phone")),
         ]
         items.append(
             {

@@ -14,55 +14,14 @@ import urllib3
 from supabase import Client
 
 import dimode_upload
-from tab11_student import _db_client
+from tab11_student import MEMBER_COLUMNS, _db_client
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 YEAR_OPTIONS = (2027,)
 DEFAULT_YEAR = 2027
 
-MEMBER_FIELDS = (
-    "id",
-    "year",
-    "name",
-    "name_distinct",
-    "children_group",
-    "part",
-    "grade",
-    "class",
-    "member_type1",
-    "member_type2",
-    "birth_date",
-    "age",
-    "mobile",
-    "gender",
-    "spouse_duty",
-    "household_head",
-    "relationship_to_head",
-    "jibeon_address",
-    "duty1",
-    "duty2",
-    "family",
-    "registered_at",
-    "last_updated_at",
-    "last_visit_at",
-    "last_attendance_at",
-    "last_offering_at",
-    "welcome_at",
-    "spouse_mobile",
-    "leader1",
-    "leader1_duty1",
-    "leader1_duty2",
-    "leader1_mobile",
-    "leader1_children_group",
-    "leader2",
-    "leader2_duty1",
-    "leader2_duty2",
-    "leader2_mobile",
-    "leader2_children_group",
-    "created_at",
-    "updated_at",
-)
+MEMBER_FIELDS = MEMBER_COLUMNS
 
 
 def _secret(name: str) -> str:
@@ -236,46 +195,21 @@ def map_person_row(row: dict[str, Any]) -> dict[str, Any] | None:
         ]
         jibeon_address = " ".join(p for p in parts if p) or None
 
+    today = date.today().isoformat()
     return {
         "id": member_id,
         "name": name,
         "name_distinct": _as_text(row.get("nameDistinct")),
-        "children_group": children_group,
         "part": part,
         "grade": grade,
         "class": klass,
-        "member_type1": _first_text(row, "state1", "status"),
-        "member_type2": _as_text(row.get("state2")),
         "birth_date": _parse_date(row.get("birthDate")),
-        "age": _as_int(row.get("age")),
-        "mobile": _as_text(row.get("mobileNum")),
+        "phone": _as_text(row.get("mobileNum")),
         "gender": _as_text(row.get("gender")),
-        "spouse_duty": _first_text(row, "partnerDuty1", "partnerdutyIid"),
-        "household_head": _as_text(row.get("core")),
-        "relationship_to_head": _as_text(row.get("coreRelative")),
         "jibeon_address": jibeon_address,
-        "duty1": _as_text(row.get("duty1")),
-        "duty2": _as_text(row.get("duty2")),
         "family": _as_text(row.get("family")),
-        "registered_at": _parse_timestamptz(row.get("regDate")),
-        "last_updated_at": _parse_timestamptz(row.get("updateDate")),
-        "last_visit_at": _parse_date(row.get("lastVisitDate")),
-        "last_attendance_at": _parse_date(row.get("lastAttDate")),
-        "last_offering_at": _parse_date(row.get("lastOfferDate")),
-        "welcome_at": _parse_date(row.get("welcomeDate")),
-        "spouse_mobile": _as_text(row.get("partnerMobileNum")),
-        "leader1": _as_text(row.get("leader1")),
-        "leader1_duty1": _first_text(row, "leader1Duty1", "leader1Duty"),
-        "leader1_duty2": _as_text(row.get("leader1Duty2")),
-        "leader1_mobile": _first_text(row, "leader1MobileNum", "leader1Mobile"),
-        "leader1_children_group": _first_text(row, "leader1Group", "leader1ChildrenGroup"),
-        "leader2": _as_text(row.get("leader2")),
-        "leader2_duty1": _first_text(row, "leader2Duty1", "leader2Duty"),
-        "leader2_duty2": _as_text(row.get("leader2Duty2")),
-        "leader2_mobile": _first_text(row, "leader2MobileNum", "leader2Mobile"),
-        "leader2_children_group": _first_text(row, "leader2Group", "leader2ChildrenGroup"),
-        "created_at": date.today().isoformat(),
-        "updated_at": date.today().isoformat(),
+        "create_at": today,
+        "update_at": today,
     }
 
 
@@ -455,7 +389,7 @@ def sync_year_members(client: Client, members: list[dict[str, Any]], year: int) 
 
     for member in members:
         dimode_id = int(member["id"])
-        payload = {key: member.get(key) for key in MEMBER_FIELDS if key != "id"}
+        payload = {key: member.get(key) for key in MEMBER_FIELDS if key not in {"id", "level"}}
         payload["year"] = int(year)
         key = _person_key(payload.get("name"), payload.get("name_distinct"))
         target = by_id.get(dimode_id) if dimode_id not in matched else None
@@ -473,13 +407,17 @@ def sync_year_members(client: Client, members: list[dict[str, Any]], year: int) 
         payload["id"] = row_id
         inserts.append(payload)
 
-    for start in range(0, len(updates), 100):
-        chunk = []
-        for row in updates[start : start + 100]:
-            saved = dict(row)
-            saved.pop("created_at", None)
-            chunk.append(saved)
-        client.table("srnch_members").upsert(chunk, on_conflict="id").execute()
+    for row in updates:
+        saved = dict(row)
+        saved.pop("create_at", None)
+        member_id = saved.pop("id")
+        (
+            client.table("srnch_members")
+            .update(saved)
+            .eq("id", member_id)
+            .eq("year", int(year))
+            .execute()
+        )
     for start in range(0, len(inserts), 100):
         client.table("srnch_members").insert(inserts[start : start + 100]).execute()
 

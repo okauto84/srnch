@@ -18,6 +18,24 @@ from supabase import ClientOptions, create_client
 
 YEAR_OPTIONS = (2027,)
 DEFAULT_YEAR = 2027
+MEMBER_COLUMNS = (
+    "id",
+    "name",
+    "name_distinct",
+    "year",
+    "part",
+    "grade",
+    "class",
+    "level",
+    "birth_date",
+    "phone",
+    "gender",
+    "jibeon_address",
+    "family",
+    "create_at",
+    "update_at",
+)
+MEMBER_SELECT = ",".join(MEMBER_COLUMNS)
 
 PRE_PROMPT = """# 역할
 저는 어린이를 교육하는 교사로써, 학생 명단을 보고 한국어로 답변하는 선생님.
@@ -31,14 +49,14 @@ PRE_PROMPT = """# 역할
 - 여러 명이면 그 형식으로 나열한다.
 
 # 필드
-- members 각 행은 srnch_members의 모든 컬럼을 포함한다.
+- members 각 행은 srnch_members의 컬럼을 포함한다.
 - year와 part-grade-class로 만든 조직 키 기준으로 조인한 srnch_teacher 행은 teachers 배열에 모두 넣는다.
 - teacher_name은 조인된 담임 이름을 이어 붙인 표시용 값이다.
 - name: 회원 이름
 - name_distinct: 동명이인 구분 한 글자. 없으면 빈 문자열
 - part, grade, class: 부, 학년, 반 숫자. 예: 2, 2, 11
+- phone: 학생 휴대전화
 - children_group_div: part-grade-class를 이은 표시 값. 예: `2-2-11`
-- children_group: "유년-유년2부-2학년-11반" 형태의 조직 경로.
 
 # members
 {members}
@@ -127,7 +145,7 @@ def _fetch_members(url: str, key: str, year: int) -> list[dict]:
     client = _db_client(url, key)
     response = (
         client.table("srnch_members")
-        .select("*")
+        .select(MEMBER_SELECT)
         .eq("year", year)
         .order("part", nullsfirst=False)
         .order("grade", nullsfirst=False)
@@ -484,24 +502,6 @@ def _parse_org_div(value: object) -> tuple[int, int, int] | None:
     return dept, grade, klass
 
 
-def _format_children_group(template: str, dept: int, grade: int, klass: int) -> str:
-    """'03.유년 - 유년1부 - 2학년 - 05반' 형태에서 부·학년·반 숫자만 바꾼다."""
-    text = (template or "").strip()
-    dept_text = f"유년{dept}부"
-    grade_text = f"{grade}학년"
-    if not re.search(r"유년\s*\d+\s*부", text):
-        return f"{dept_text} - {grade_text} - {klass:02d}반"
-    width = 2
-    found = re.search(r"(\d+)\s*반", text)
-    if found:
-        width = max(len(found.group(1)), len(str(klass)))
-    klass_text = f"{str(klass).zfill(width)}반"
-    text = re.sub(r"유년\s*\d+\s*부", dept_text, text, count=1)
-    text = re.sub(r"\d+\s*학년", grade_text, text, count=1)
-    text = re.sub(r"\d+\s*반", lambda _match: klass_text, text, count=1)
-    return text
-
-
 @st.cache_data(show_spinner=False)
 def _student_photo_files() -> dict[str, str]:
     """photo/student에서 파일명(확장자 제외)이 학생 id인 사진을 고른다."""
@@ -700,14 +700,11 @@ def _chunks(items: list[int], size: int):
 def _apply_org_save(year: int, rows: list[dict], event: dict) -> tuple[int, int]:
     """메모리에 쌓인 반 이동·삭제를 srnch_members에 반영한다."""
     by_id: dict[int, dict] = {}
-    template = ""
     for row in rows:
         member_id = _as_int(row.get("id"))
         if member_id is None:
             continue
         by_id[member_id] = row
-        if not template and str(row.get("children_group") or "").strip():
-            template = str(row.get("children_group") or "").strip()
 
     moves_in = event.get("moves") or []
     deletes_in = event.get("deletes") or []
@@ -725,7 +722,7 @@ def _apply_org_save(year: int, rows: list[dict], event: dict) -> tuple[int, int]
             delete_ids.append(member_id)
     delete_set = set(delete_ids)
 
-    planned: list[tuple[int, int, int, int, str]] = []
+    planned: list[tuple[int, int, int, int]] = []
     for raw in moves_in:
         if not isinstance(raw, dict):
             raise ValueError("이동 데이터가 올바르지 않습니다.")
@@ -739,18 +736,16 @@ def _apply_org_save(year: int, rows: list[dict], event: dict) -> tuple[int, int]
             raise ValueError("이동할 반 정보가 올바르지 않습니다.")
         if not (1 <= dept <= 30 and 1 <= grade <= 30 and 1 <= klass <= 60):
             raise ValueError("이동할 반 정보가 올바르지 않습니다.")
-        source = str(by_id[member_id].get("children_group") or template)
-        group = _format_children_group(source, dept, grade, klass)
-        if _parse_org_div(_org_div_text(by_id[member_id])) == (dept, grade, klass) and group == source:
+        if _parse_org_div(_org_div_text(by_id[member_id])) == (dept, grade, klass):
             continue
-        planned.append((member_id, dept, grade, klass, group))
+        planned.append((member_id, dept, grade, klass))
 
     client = _db_client(
         _supabase_url(_secret("SUPABASE_PROJECT")),
         _secret("SUPABASE_KEY"),
     )
     today = date.today().isoformat()
-    for member_id, dept, grade, klass, group in planned:
+    for member_id, dept, grade, klass in planned:
         (
             client.table("srnch_members")
             .update(
@@ -758,8 +753,7 @@ def _apply_org_save(year: int, rows: list[dict], event: dict) -> tuple[int, int]
                     "part": dept,
                     "grade": grade,
                     "class": klass,
-                    "children_group": group,
-                    "updated_at": today,
+                    "update_at": today,
                 }
             )
             .eq("id", member_id)

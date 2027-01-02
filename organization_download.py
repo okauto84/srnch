@@ -169,11 +169,11 @@ def _excel_person(
 
 
 def _excel_student(row: dict, number: int) -> tuple[str, str, str, str]:
-    """반 학생. 순번·이름·연락처(mobile)를 붙이고 사진은 photo/student/{이름}{이름구분}에서 찾는다."""
+    """반 학생. 순번·이름·연락처(phone)를 붙이고 사진은 photo/student/{이름}{이름구분}에서 찾는다."""
     name = str(row.get("name") or "").strip()
     mark = str(row.get("name_distinct") or "").strip()
     shown = f"{name}{mark}" or "(이름 없음)"
-    phone = str(row.get("mobile") or row.get("phone") or "").strip()
+    phone = str(row.get("phone") or "").strip()
     return f"{number} {shown}", phone, f"{name}{mark}", "student"
 
 
@@ -485,7 +485,7 @@ def _org_board_xlsx(
 ) -> bytes:
     """조직도 데이터 양식. 위는 이름과 전화번호, 사진은 켠 종류만 넣는다.
 
-    students면 각 반 선생님 아래에 순번, 학생 이름, 연락처(mobile)를 붙인다.
+    students면 각 반 선생님 아래에 순번, 학생 이름, 연락처(phone)를 붙인다.
     부서 담임 칸은 살구색, 보조 칸은 옅은 초록색 바탕을 칠해 학생과 구분한다.
     """
     book = Workbook()
@@ -909,8 +909,8 @@ def _roster_class_records(
                 "birth_date": _roster_birth_date(member),
                 "level": _roster_level(member),
                 "gender": str(member.get("gender") or "").strip(),
-                "mobile": _excel_phone(
-                    str(member.get("mobile") or member.get("phone") or ""),
+                "phone": _excel_phone(
+                    str(member.get("phone") or ""),
                     full=True,
                 ),
                 "address": _roster_student_address(member),
@@ -1022,7 +1022,7 @@ def _roster_xlsx(title: str, records: list[dict], *, year: int) -> bytes:
             record["birth_date"],
             record["level"],
             record["gender"],
-            record["mobile"],
+            record["phone"],
             record.get("address") or "",
             record["klass"],
             record["teacher"],
