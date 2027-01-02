@@ -283,10 +283,6 @@ def _name_required_popup() -> None:
 
 
 def render() -> None:
-    notice = st.session_state.pop("photo_upload_notice", "")
-    if notice:
-        st.success(notice)
-
     st.markdown(_PHOTO_KIND_CSS, unsafe_allow_html=True)
     st.markdown(
         '<p class="photo-kind-label">1. 누구의 사진을 업로드할 것인지 선택해주세요.</p>',
@@ -326,7 +322,11 @@ def render() -> None:
     )
     st.markdown("4. 업로드를 시작합니다.")
     upload_clicked = st.button("확인", key="photo_upload_btn")
+    # 업로드 결과 메시지는 모두 확인 버튼 아래, 화면 가장 하단에 보여 준다.
+    notice = st.session_state.pop("photo_upload_notice", "")
     if not upload_clicked:
+        if notice:
+            st.success(notice)
         return
     if not str(person_name or "").strip():
         _name_required_popup()
