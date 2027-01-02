@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import os
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote, urlparse
@@ -31,12 +32,25 @@ _SAVE_FORMAT = {
     ".webp": "WEBP",
 }
 _NAME_FORBIDDEN = set('\\/:*?"<>|')
-_FONT_CANDIDATES = (
-    Path(r"C:\Windows\Fonts\malgun.ttf"),
-    Path(r"C:\Windows\Fonts\malgunbd.ttf"),
-    Path("/usr/share/fonts/truetype/nanum/NanumGothic.ttf"),
-    Path("/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc"),
-    Path("/System/Library/Fonts/AppleSDGothicNeo.ttc"),
+_FONT_FILES = (
+    "malgun.ttf",
+    "malgunbd.ttf",
+    "malgunsl.ttf",
+    "NanumGothic.ttf",
+    "NanumGothicBold.ttf",
+    "NotoSansCJKkr-Regular.otf",
+    "NotoSansKR-Regular.otf",
+    "NotoSansCJK-Regular.ttc",
+    "AppleSDGothicNeo.ttc",
+    "gulim.ttc",
+    "batang.ttc",
+)
+_FONT_NAMES = (
+    "malgun.ttf",
+    "malgunbd.ttf",
+    "Malgun Gothic",
+    "NanumGothic.ttf",
+    "NanumGothic",
 )
 
 
@@ -102,16 +116,109 @@ def _saved_filename(person_name: str, source_name: str, data: bytes) -> str:
     return f"{_person_stem(person_name)}{_photo_suffix(source_name, data)}"
 
 
+def _font_dirs() -> list[Path]:
+    """운영체제별 글꼴 폴더를 모은다."""
+    dirs: list[Path] = []
+    windir = os.environ.get("WINDIR") or os.environ.get("SystemRoot") or r"C:\Windows"
+    dirs.append(Path(windir) / "Fonts")
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        dirs.append(Path(local) / "Microsoft" / "Windows" / "Fonts")
+    dirs.extend(
+        [
+            Path("/usr/share/fonts/truetype/nanum"),
+            Path("/usr/share/fonts/truetype/noto"),
+            Path("/usr/share/fonts/opentype/noto"),
+            Path("/usr/share/fonts"),
+            Path("/usr/local/share/fonts"),
+            Path.home() / ".fonts",
+            Path("/System/Library/Fonts"),
+            Path("/Library/Fonts"),
+            Path.home() / "Library" / "Fonts",
+        ]
+    )
+    return dirs
+
+
+def _iter_font_paths() -> list[Path]:
+    """한글 글꼴 후보 경로를 중복 없이 돌려준다."""
+    found: list[Path] = []
+    seen: set[str] = set()
+    for directory in _font_dirs():
+        if not directory.is_dir():
+            continue
+        for name in _FONT_FILES:
+            path = directory / name
+            key = str(path).lower()
+            if key in seen or not path.is_file():
+                continue
+            seen.add(key)
+            found.append(path)
+        try:
+            children = list(directory.iterdir())
+        except OSError:
+            continue
+        for child in children:
+            if not child.is_dir():
+                continue
+            for name in _FONT_FILES:
+                path = child / name
+                key = str(path).lower()
+                if key in seen or not path.is_file():
+                    continue
+                seen.add(key)
+                found.append(path)
+    return found
+
+
+def _font_supports(font: ImageFont.ImageFont, sample: str) -> bool:
+    """글꼴이 한글·영문 샘플을 실제 글리프로 그릴 수 있는지 확인한다."""
+    try:
+        bbox = font.getbbox(sample)
+    except Exception:  # noqa: BLE001
+        return False
+    width = bbox[2] - bbox[0]
+    height = bbox[3] - bbox[1]
+    return width >= max(8, len(sample) * 4) and height >= 8
+
+
+def _load_truetype(source: str | Path, size: int) -> ImageFont.FreeTypeFont | None:
+    """TrueType/TTC 글꼴을 연다. TTC는 한글이 들어 있는 면을 고른다."""
+    path = str(source)
+    last_error: Exception | None = None
+    for index in range(0, 8):
+        try:
+            font = ImageFont.truetype(path, size=size, index=index)
+        except OSError as exc:
+            last_error = exc
+            break
+        except Exception as exc:  # noqa: BLE001
+            last_error = exc
+            break
+        if _font_supports(font, "가") and _font_supports(font, "A"):
+            return font
+        if Path(path).suffix.lower() != ".ttc":
+            break
+    if last_error is not None:
+        return None
+    return None
+
+
 def _name_font(size: int) -> ImageFont.ImageFont:
-    """한글 이름을 그릴 글꼴. 없으면 기본 글꼴을 쓴다."""
-    for path in _FONT_CANDIDATES:
-        if path.is_file():
-            return ImageFont.truetype(str(path), size=size)
-    return ImageFont.load_default()
+    """한글과 영문 이름을 그릴 글꼴. 기본 글꼴로는 한글이 깨지므로 쓰지 않는다."""
+    for path in _iter_font_paths():
+        font = _load_truetype(path, size)
+        if font is not None:
+            return font
+    for name in _FONT_NAMES:
+        font = _load_truetype(name, size)
+        if font is not None:
+            return font
+    raise ValueError("한글과 영문을 표시할 글꼴을 찾지 못했습니다.")
 
 
 def _stamp_name(data: bytes, person_name: str, suffix: str) -> bytes:
-    """사진 오른쪽 아래에 작은 이름 글자를 넣고 같은 형식의 사진으로 돌려준다."""
+    """사진 오른쪽 아래에 이름 글자를 넣고 같은 형식의 사진으로 돌려준다."""
     label = _person_stem(person_name)
     save_format = _SAVE_FORMAT.get(suffix.lower())
     if save_format is None:
@@ -122,12 +229,19 @@ def _stamp_name(data: bytes, person_name: str, suffix: str) -> bytes:
         canvas = image.convert("RGBA")
         draw = ImageDraw.Draw(canvas)
         short = min(canvas.size)
-        font_size = max(11, short // 18)
+        font_size = max(22, short // 9)
         font = _name_font(font_size)
         bbox = draw.textbbox((0, 0), label, font=font)
         text_w = bbox[2] - bbox[0]
         text_h = bbox[3] - bbox[1]
-        pad = max(4, short // 40)
+        pad = max(8, short // 30)
+        max_width = max(1, canvas.width - pad * 2)
+        while text_w > max_width and font_size > 22:
+            font_size -= 2
+            font = _name_font(font_size)
+            bbox = draw.textbbox((0, 0), label, font=font)
+            text_w = bbox[2] - bbox[0]
+            text_h = bbox[3] - bbox[1]
         x = max(pad, canvas.width - text_w - pad)
         y = max(pad, canvas.height - text_h - pad)
         outline = max(1, font_size // 12)
