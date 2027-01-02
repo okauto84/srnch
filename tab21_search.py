@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import date
 from io import BytesIO
@@ -262,6 +263,12 @@ _STYLE = """
         display: none !important;
     }
 }
+[data-testid="stElementContainer"]:has(iframe[srcdoc*="srnch-student-suggest"]) {
+    display: none !important;
+    height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
 </style>
 """
 
@@ -432,6 +439,266 @@ def _search_xlsx(rows: list[dict], columns: tuple, title: str) -> bytes:
     return buffer.getvalue()
 
 
+def _student_suggest_items(rows: list[dict]) -> list[dict]:
+    """자동완성 팁에 쓸 학생 이름과 표시 정보."""
+    items: list[dict] = []
+    for row in rows:
+        name = _text(row.get("name"))
+        if not name:
+            continue
+        distinct = _text(row.get("name_distinct"))
+        display = f"{name}{distinct}"
+        div = _org_div_text(row)
+        title = f"{display}({div})" if div else display
+        details = [
+            _text(row.get("gender")),
+            f"{_text(row.get('grade'))}학년" if _text(row.get("grade")) else "",
+            f"{_text(row.get('class'))}반" if _text(row.get("class")) else "",
+            f"담임 {_text(row.get('teacher_name'))}" if _text(row.get("teacher_name")) else "",
+            _text(row.get("mobile")),
+        ]
+        items.append(
+            {
+                "name": name,
+                "full": display,
+                "query": display,
+                "title": title,
+                "detail": " · ".join(part for part in details if part),
+            }
+        )
+    return items
+
+
+_STUDENT_SUGGEST_JS = r"""
+(function () {
+  const VERSION = "2";
+  if (window.__srnchStudentSuggestVersion === VERSION && window.__srnchStudentSuggestInstall) return;
+  window.__srnchStudentSuggestVersion = VERSION;
+  const MAX_TIPS = 12;
+  const BOX_ID = "srnch-student-suggest-box";
+
+  function findInput() {
+    return document.querySelector('input[aria-label="학생 검색"]')
+      || Array.from(document.querySelectorAll("input")).find((el) =>
+        (el.getAttribute("placeholder") || "").includes("이름, 담임, 가족")
+      );
+  }
+
+  function ensureBox() {
+    let box = document.getElementById(BOX_ID);
+    if (box) return box;
+    box = document.createElement("div");
+    box.id = BOX_ID;
+    box.setAttribute("role", "listbox");
+    box.style.cssText = [
+      "display:none",
+      "position:fixed",
+      "z-index:10050",
+      "max-height:16.5rem",
+      "overflow:auto",
+      "margin:0",
+      "padding:0.2rem 0",
+      "border:1px solid rgba(128,128,128,0.35)",
+      "border-radius:6px",
+      "background:var(--background-color, #fff)",
+      "color:var(--text-color, #111)",
+      "box-shadow:0 6px 18px rgba(0,0,0,0.14)",
+      "font-size:0.86rem",
+      "line-height:1.3",
+    ].join(";");
+    document.body.appendChild(box);
+    return box;
+  }
+
+  function hideBox() {
+    const box = document.getElementById(BOX_ID);
+    if (box) box.style.display = "none";
+  }
+
+  function placeBox(input, box) {
+    const rect = input.getBoundingClientRect();
+    box.style.left = rect.left + "px";
+    box.style.top = (rect.bottom + 4) + "px";
+    box.style.width = Math.max(rect.width, 240) + "px";
+  }
+
+  function matches(student, query) {
+    const q = query.trim().toLowerCase();
+    if (!q) return false;
+    return student.name.toLowerCase().startsWith(q) || student.full.toLowerCase().startsWith(q);
+  }
+
+  function setInputValue(input, value) {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+    setter.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function submitSearch(input) {
+    const form = input.closest('[data-testid="stForm"]');
+    const button = form && Array.from(form.querySelectorAll("button")).find((el) =>
+      (el.innerText || "").trim() === "검색"
+    );
+    if (button) button.click();
+  }
+
+  function highlight(box, index) {
+    const items = Array.from(box.querySelectorAll('[role="option"]'));
+    if (!items.length) return;
+    const next = (index + items.length) % items.length;
+    items.forEach((item, i) => {
+      item.style.background = i === next ? "rgba(128,128,128,0.16)" : "transparent";
+    });
+    box.dataset.active = String(next);
+  }
+
+  function renderTips(input) {
+    const box = ensureBox();
+    const query = (input.value || "").trim();
+    const students = window.__srnchStudentSuggest || [];
+    const found = students.filter((student) => matches(student, query));
+    if (!query || !found.length) {
+      hideBox();
+      return;
+    }
+    const shown = found.slice(0, MAX_TIPS);
+    box.innerHTML = "";
+    shown.forEach((student, index) => {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.setAttribute("role", "option");
+      item.dataset.index = String(index);
+      item.style.cssText = [
+        "display:block",
+        "width:100%",
+        "margin:0",
+        "padding:0.42rem 0.7rem",
+        "border:0",
+        "background:transparent",
+        "color:inherit",
+        "text-align:left",
+        "cursor:pointer",
+      ].join(";");
+      const title = document.createElement("div");
+      title.textContent = student.title;
+      title.style.fontWeight = "700";
+      item.appendChild(title);
+      if (student.detail) {
+        const detail = document.createElement("div");
+        detail.textContent = student.detail;
+        detail.style.cssText = "margin-top:0.08rem;font-size:0.76rem;opacity:0.75;";
+        item.appendChild(detail);
+      }
+      item.addEventListener("mousedown", (event) => event.preventDefault());
+      item.addEventListener("mouseenter", () => highlight(box, index));
+      item.addEventListener("click", () => {
+        setInputValue(input, student.query);
+        hideBox();
+        submitSearch(input);
+      });
+      box.appendChild(item);
+    });
+    if (found.length > shown.length) {
+      const more = document.createElement("div");
+      more.textContent = "외 " + (found.length - shown.length) + "명";
+      more.style.cssText = "padding:0.28rem 0.7rem 0.4rem;font-size:0.74rem;opacity:0.7;";
+      box.appendChild(more);
+    }
+    box.dataset.active = "0";
+    placeBox(input, box);
+    box.style.display = "block";
+    highlight(box, 0);
+  }
+
+  function bind(input) {
+    if (input.dataset.srnchSuggestBound === "1") return;
+    input.dataset.srnchSuggestBound = "1";
+    input.setAttribute("autocomplete", "off");
+    const refresh = () => renderTips(input);
+    input.addEventListener("input", refresh);
+    input.addEventListener("compositionupdate", refresh);
+    input.addEventListener("compositionend", refresh);
+    input.addEventListener("focus", refresh);
+    input.addEventListener("blur", () => setTimeout(hideBox, 120));
+    input.addEventListener("keydown", (event) => {
+      const box = document.getElementById(BOX_ID);
+      if (!box || box.style.display === "none") return;
+      const items = Array.from(box.querySelectorAll('[role="option"]'));
+      if (!items.length) return;
+      const current = Number(box.dataset.active || "0");
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        highlight(box, current + 1);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        highlight(box, current - 1);
+      } else if (event.key === "Enter" && items[current]) {
+        event.preventDefault();
+        event.stopPropagation();
+        items[current].click();
+      } else if (event.key === "Escape") {
+        hideBox();
+      }
+    });
+  }
+
+  function install(attempt) {
+    const input = findInput();
+    if (!input) {
+      if ((attempt || 0) < 40) window.requestAnimationFrame(() => install((attempt || 0) + 1));
+      return;
+    }
+    bind(input);
+    const box = ensureBox();
+    if (!box.dataset.srnchBound) {
+      box.dataset.srnchBound = "1";
+      window.addEventListener("resize", () => {
+        const current = findInput();
+        if (current && box.style.display !== "none") placeBox(current, box);
+      });
+      document.addEventListener("scroll", () => {
+        const current = findInput();
+        if (current && box.style.display !== "none") placeBox(current, box);
+      }, true);
+    }
+  }
+
+  window.__srnchStudentSuggestInstall = install;
+  install();
+})();
+"""
+
+
+def _render_student_autocomplete(rows: list[dict]) -> None:
+    """학생 검색 칸에 글자마다 같은 이름 정보를 팁으로 보여 준다."""
+    payload = json.dumps(_student_suggest_items(rows), ensure_ascii=False).replace("<", "\\u003c")
+    script = json.dumps(_STUDENT_SUGGEST_JS)
+    st.iframe(
+        """
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>srnch-student-suggest</title></head>
+<body>
+<script>
+(function () {
+  const host = window.parent;
+  host.__srnchStudentSuggest = __PAYLOAD__;
+  if (host.__srnchStudentSuggestVersion !== "2") {
+    const script = host.document.createElement("script");
+    script.textContent = __SCRIPT__;
+    host.document.body.appendChild(script);
+  }
+  if (host.__srnchStudentSuggestInstall) host.__srnchStudentSuggestInstall();
+})();
+</script>
+</body>
+</html>
+        """.replace("__PAYLOAD__", payload).replace("__SCRIPT__", script),
+        height=1,
+    )
+
+
 def _section_header(
     scope: str,
     title: str,
@@ -494,6 +761,9 @@ def _render_search(
                 on_click=_submit_search,
                 args=(scope,),
             )
+
+    if scope == "student":
+        _render_student_autocomplete(rows)
 
     if not rows:
         st.info(f"{year}년 {title}가 없습니다.")
