@@ -16,6 +16,46 @@ from PIL import ImageDraw, ImageFont, ImageOps
 from tab10_tree import _PHOTO_EXTS, _PHOTO_URL
 
 _KIND_FOLDER = {"교사": "teacher", "학생": "student", "학생(일상)": "student_type1"}
+_PHOTO_MAIN_KINDS = ("교사", "학생")
+_PHOTO_DAILY_KIND = "학생(일상)"
+_PHOTO_KIND_CSS = """
+<style>
+.st-key-photo_kind_row {
+    margin: 0.15rem 0 0.55rem !important;
+}
+.st-key-photo_kind_row [data-testid="stHorizontalBlock"] {
+    align-items: center !important;
+    flex-wrap: nowrap !important;
+    gap: 0.85rem !important;
+}
+.st-key-photo_kind_official {
+    width: fit-content !important;
+}
+.st-key-photo_kind_official [data-testid="stVerticalBlockBorderWrapper"] {
+    padding: 0.28rem 0.7rem 0.32rem !important;
+}
+.st-key-photo_kind_main,
+.st-key-photo_kind_daily {
+    margin: 0 !important;
+}
+.st-key-photo_kind_main [data-testid="stWidgetLabel"],
+.st-key-photo_kind_daily [data-testid="stWidgetLabel"] {
+    display: none !important;
+}
+p.photo-kind-label {
+    margin: 0 0 0.35rem !important;
+    font-size: 1rem !important;
+    line-height: 1.4 !important;
+}
+@media (max-width: 768px) {
+    .st-key-photo_kind_row [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+        min-width: 0 !important;
+        width: auto !important;
+        flex: 0 0 auto !important;
+    }
+}
+</style>
+"""
 _FORMAT_EXT = {
     "JPEG": ".jpg",
     "PNG": ".png",
@@ -322,6 +362,35 @@ def _upload_photo(kind: str, filename: str, data: bytes) -> str:
     return repo_path
 
 
+def _ensure_photo_kind_state() -> None:
+    """교사·학생과 학생(일상) 라디오가 하나만 선택되도록 초기값을 맞춘다."""
+    target = str(st.session_state.get("photo_target") or "교사")
+    if target not in _KIND_FOLDER:
+        target = "교사"
+    st.session_state["photo_target"] = target
+    if "photo_kind_main" not in st.session_state and "photo_kind_daily" not in st.session_state:
+        if target == _PHOTO_DAILY_KIND:
+            st.session_state["photo_kind_main"] = None
+            st.session_state["photo_kind_daily"] = _PHOTO_DAILY_KIND
+        else:
+            st.session_state["photo_kind_main"] = target
+            st.session_state["photo_kind_daily"] = None
+
+
+def _pick_main_kind() -> None:
+    picked = st.session_state.get("photo_kind_main")
+    if picked in _PHOTO_MAIN_KINDS:
+        st.session_state["photo_target"] = picked
+        st.session_state["photo_kind_daily"] = None
+
+
+def _pick_daily_kind() -> None:
+    picked = st.session_state.get("photo_kind_daily")
+    if picked == _PHOTO_DAILY_KIND:
+        st.session_state["photo_target"] = picked
+        st.session_state["photo_kind_main"] = None
+
+
 @st.dialog("알림", width="small")
 def _name_required_popup() -> None:
     st.markdown("이름을 입력하세요. (예) 홍길동C")
@@ -334,12 +403,33 @@ def render() -> None:
     if notice:
         st.success(notice)
 
-    kind = st.radio(
-        "1. 누구의 사진을 업로드할 것인지 선택해주세요.",
-        ("교사", "학생", "학생(일상)"),
-        horizontal=True,
-        key="photo_target",
+    st.markdown(_PHOTO_KIND_CSS, unsafe_allow_html=True)
+    st.markdown(
+        '<p class="photo-kind-label">1. 누구의 사진을 업로드할 것인지 선택해주세요.</p>',
+        unsafe_allow_html=True,
     )
+    _ensure_photo_kind_state()
+    with st.container(horizontal=True, vertical_alignment="center", key="photo_kind_row"):
+        with st.container(border=True, width="content", key="photo_kind_official"):
+            st.radio(
+                "교사 또는 학생",
+                _PHOTO_MAIN_KINDS,
+                index=None,
+                horizontal=True,
+                key="photo_kind_main",
+                label_visibility="collapsed",
+                on_change=_pick_main_kind,
+            )
+        st.radio(
+            "학생(일상)",
+            (_PHOTO_DAILY_KIND,),
+            index=None,
+            horizontal=True,
+            key="photo_kind_daily",
+            label_visibility="collapsed",
+            on_change=_pick_daily_kind,
+        )
+    kind = str(st.session_state.get("photo_target") or "교사")
     person_name = st.text_input(
         "2. 알파벳을 포함한 이름을 적어주세요.(홍길동C)",
         key="photo_person_name",
