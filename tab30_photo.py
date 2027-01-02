@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import os
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote, urlparse
@@ -72,26 +71,8 @@ _SAVE_FORMAT = {
     ".webp": "WEBP",
 }
 _NAME_FORBIDDEN = set('\\/:*?"<>|')
-_FONT_FILES = (
-    "malgun.ttf",
-    "malgunbd.ttf",
-    "malgunsl.ttf",
-    "NanumGothic.ttf",
-    "NanumGothicBold.ttf",
-    "NotoSansCJKkr-Regular.otf",
-    "NotoSansKR-Regular.otf",
-    "NotoSansCJK-Regular.ttc",
-    "AppleSDGothicNeo.ttc",
-    "gulim.ttc",
-    "batang.ttc",
-)
-_FONT_NAMES = (
-    "malgun.ttf",
-    "malgunbd.ttf",
-    "Malgun Gothic",
-    "NanumGothic.ttf",
-    "NanumGothic",
-)
+# 배포 서버에는 한글 글꼴이 없을 수 있어 프로젝트에 포함한 글꼴을 쓴다.
+_FONT_PATH = Path(__file__).resolve().parent / "fonts" / "NanumGothic-Regular.ttf"
 
 
 def _secret(name: str) -> str:
@@ -156,105 +137,12 @@ def _saved_filename(person_name: str, source_name: str, data: bytes) -> str:
     return f"{_person_stem(person_name)}{_photo_suffix(source_name, data)}"
 
 
-def _font_dirs() -> list[Path]:
-    """운영체제별 글꼴 폴더를 모은다."""
-    dirs: list[Path] = []
-    windir = os.environ.get("WINDIR") or os.environ.get("SystemRoot") or r"C:\Windows"
-    dirs.append(Path(windir) / "Fonts")
-    local = os.environ.get("LOCALAPPDATA")
-    if local:
-        dirs.append(Path(local) / "Microsoft" / "Windows" / "Fonts")
-    dirs.extend(
-        [
-            Path("/usr/share/fonts/truetype/nanum"),
-            Path("/usr/share/fonts/truetype/noto"),
-            Path("/usr/share/fonts/opentype/noto"),
-            Path("/usr/share/fonts"),
-            Path("/usr/local/share/fonts"),
-            Path.home() / ".fonts",
-            Path("/System/Library/Fonts"),
-            Path("/Library/Fonts"),
-            Path.home() / "Library" / "Fonts",
-        ]
-    )
-    return dirs
-
-
-def _iter_font_paths() -> list[Path]:
-    """한글 글꼴 후보 경로를 중복 없이 돌려준다."""
-    found: list[Path] = []
-    seen: set[str] = set()
-    for directory in _font_dirs():
-        if not directory.is_dir():
-            continue
-        for name in _FONT_FILES:
-            path = directory / name
-            key = str(path).lower()
-            if key in seen or not path.is_file():
-                continue
-            seen.add(key)
-            found.append(path)
-        try:
-            children = list(directory.iterdir())
-        except OSError:
-            continue
-        for child in children:
-            if not child.is_dir():
-                continue
-            for name in _FONT_FILES:
-                path = child / name
-                key = str(path).lower()
-                if key in seen or not path.is_file():
-                    continue
-                seen.add(key)
-                found.append(path)
-    return found
-
-
-def _font_supports(font: ImageFont.ImageFont, sample: str) -> bool:
-    """글꼴이 한글·영문 샘플을 실제 글리프로 그릴 수 있는지 확인한다."""
+def _name_font(size: int) -> ImageFont.FreeTypeFont:
+    """한글과 영문 이름을 그릴 글꼴."""
     try:
-        bbox = font.getbbox(sample)
-    except Exception:  # noqa: BLE001
-        return False
-    width = bbox[2] - bbox[0]
-    height = bbox[3] - bbox[1]
-    return width >= max(8, len(sample) * 4) and height >= 8
-
-
-def _load_truetype(source: str | Path, size: int) -> ImageFont.FreeTypeFont | None:
-    """TrueType/TTC 글꼴을 연다. TTC는 한글이 들어 있는 면을 고른다."""
-    path = str(source)
-    last_error: Exception | None = None
-    for index in range(0, 8):
-        try:
-            font = ImageFont.truetype(path, size=size, index=index)
-        except OSError as exc:
-            last_error = exc
-            break
-        except Exception as exc:  # noqa: BLE001
-            last_error = exc
-            break
-        if _font_supports(font, "가") and _font_supports(font, "A"):
-            return font
-        if Path(path).suffix.lower() != ".ttc":
-            break
-    if last_error is not None:
-        return None
-    return None
-
-
-def _name_font(size: int) -> ImageFont.ImageFont:
-    """한글과 영문 이름을 그릴 글꼴. 기본 글꼴로는 한글이 깨지므로 쓰지 않는다."""
-    for path in _iter_font_paths():
-        font = _load_truetype(path, size)
-        if font is not None:
-            return font
-    for name in _FONT_NAMES:
-        font = _load_truetype(name, size)
-        if font is not None:
-            return font
-    raise ValueError("한글과 영문을 표시할 글꼴을 찾지 못했습니다.")
+        return ImageFont.truetype(BytesIO(_FONT_PATH.read_bytes()), size=size)
+    except OSError as exc:
+        raise ValueError(f"글꼴 파일을 열 수 없습니다: fonts/{_FONT_PATH.name}") from exc
 
 
 def _stamp_name(data: bytes, person_name: str, suffix: str) -> bytes:
@@ -269,28 +157,24 @@ def _stamp_name(data: bytes, person_name: str, suffix: str) -> bytes:
         canvas = image.convert("RGBA")
         draw = ImageDraw.Draw(canvas)
         short = min(canvas.size)
-        font_size = max(22, short // 9)
-        font = _name_font(font_size)
-        bbox = draw.textbbox((0, 0), label, font=font)
-        text_w = bbox[2] - bbox[0]
-        text_h = bbox[3] - bbox[1]
         pad = max(8, short // 30)
-        max_width = max(1, canvas.width - pad * 2)
-        while text_w > max_width and font_size > 22:
-            font_size -= 2
+        font_size = max(22, short // 9)
+        while True:
             font = _name_font(font_size)
-            bbox = draw.textbbox((0, 0), label, font=font)
-            text_w = bbox[2] - bbox[0]
-            text_h = bbox[3] - bbox[1]
-        x = max(pad, canvas.width - text_w - pad)
-        y = max(pad, canvas.height - text_h - pad)
-        outline = max(1, font_size // 12)
-        for dx in range(-outline, outline + 1):
-            for dy in range(-outline, outline + 1):
-                if dx == 0 and dy == 0:
-                    continue
-                draw.text((x + dx, y + dy), label, font=font, fill=(0, 0, 0, 200))
-        draw.text((x, y), label, font=font, fill=(255, 255, 255, 235))
+            outline = max(1, font_size // 12)
+            left, top, right, bottom = draw.textbbox((0, 0), label, font=font, stroke_width=outline)
+            if right - left <= canvas.width - pad * 2 or font_size <= 12:
+                break
+            font_size -= 2
+        # 글자 테두리까지 포함한 영역의 오른쪽 아래를 여백에 맞춘다.
+        draw.text(
+            (canvas.width - pad - right, canvas.height - pad - bottom),
+            label,
+            font=font,
+            fill=(255, 255, 255, 255),
+            stroke_width=outline,
+            stroke_fill=(0, 0, 0, 255),
+        )
 
         if save_format in {"JPEG", "BMP", "GIF"}:
             canvas = canvas.convert("RGB")
@@ -457,8 +341,9 @@ def render() -> None:
     try:
         raw = uploaded.getvalue()
         filename = _saved_filename(person_name, uploaded.name, raw)
-        stamped = _stamp_name(raw, person_name, Path(filename).suffix)
-        _upload_photo(kind, filename, stamped)
+        if kind == _PHOTO_DAILY_KIND:
+            raw = _stamp_name(raw, person_name, Path(filename).suffix)
+        _upload_photo(kind, filename, raw)
     except Exception as exc:  # noqa: BLE001
         st.error(str(exc))
         return
